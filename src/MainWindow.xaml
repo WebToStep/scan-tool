@@ -112,31 +112,6 @@
       </Setter>
     </Style>
 
-    <Style x:Key="Nav" TargetType="RadioButton">
-      <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
-      <Setter Property="GroupName" Value="nav"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Margin" Value="0,0,0,2"/>
-      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="shell:WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="RadioButton">
-            <Border x:Name="b" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="8" Padding="11,8"><ContentPresenter/></Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Card}"/></Trigger>
-              <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="b" Property="Background" Value="{DynamicResource CardHover}"/>
-                <Setter Property="Foreground" Value="{DynamicResource Text}"/>
-              </Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
-              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
     <Style TargetType="TextBox">
       <Setter Property="Foreground" Value="{DynamicResource Text}"/>
       <Setter Property="CaretBrush" Value="{DynamicResource Text}"/>
@@ -216,7 +191,7 @@
               <Border x:Name="b" Background="{DynamicResource Input}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="8" IsHitTestVisible="False">
                 <DockPanel Margin="10,0">
                   <Path DockPanel.Dock="Right" Data="M0,0 L4,4 L8,0" Stroke="{DynamicResource Muted}" StrokeThickness="1.5" VerticalAlignment="Center" Margin="8,0,0,0"/>
-                  <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" VerticalAlignment="Center"/>
+                  <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" VerticalAlignment="Center" ClipToBounds="True"/>
                 </DockPanel>
               </Border>
               <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
@@ -329,26 +304,6 @@
       </Setter>
     </Style>
 
-    <!-- Карточка сканера: как карточка диска в Disk Duplicator -->
-    <Style x:Key="CardItem" TargetType="ListBoxItem">
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="ListBoxItem">
-            <Border x:Name="b" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10" Padding="14,11" Margin="0,0,0,6"><ContentPresenter/></Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource CardHover}"/></Trigger>
-              <Trigger Property="IsSelected" Value="True">
-                <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}"/>
-                <Setter TargetName="b" Property="Background" Value="{DynamicResource AccentSoft}"/>
-              </Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Text}"/></Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
     <Style x:Key="PageItem" TargetType="ListBoxItem">
       <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
@@ -368,23 +323,52 @@
         </Setter.Value>
       </Setter>
     </Style>
-    <Style x:Key="Tile" TargetType="Border">
-      <Setter Property="Width" Value="76"/>
-      <Setter Property="Height" Value="76"/>
-      <Setter Property="CornerRadius" Value="16"/>
-      <Setter Property="BorderThickness" Value="2"/>
-      <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
-      <Setter Property="Background" Value="{DynamicResource Card}"/>
+    <Style TargetType="Expander">
+      <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Expander">
+            <StackPanel>
+              <ToggleButton x:Name="h" Cursor="Hand" FocusVisualStyle="{x:Null}" Content="{TemplateBinding Header}" Foreground="{DynamicResource Muted}"
+                            IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="b" Background="Transparent" CornerRadius="8" Padding="8,7" Margin="-8,0,0,0">
+                      <DockPanel>
+                        <Path x:Name="a" Data="M0,0 L4,4 L0,8" Stroke="{DynamicResource Muted}" StrokeThickness="1.5" Width="6" VerticalAlignment="Center" RenderTransformOrigin="0.4,0.5"/>
+                        <ContentPresenter Margin="9,0,0,0" VerticalAlignment="Center"/>
+                      </DockPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource CardHover}"/></Trigger>
+                      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource CardHover}"/></Trigger>
+                      <Trigger Property="IsChecked" Value="True">
+                        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+                        <Setter TargetName="a" Property="RenderTransform"><Setter.Value><RotateTransform Angle="90"/></Setter.Value></Setter>
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <ContentPresenter x:Name="c" Visibility="Collapsed"/>
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsExpanded" Value="True"><Setter TargetName="c" Property="Visibility" Value="Visible"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
   </Window.Resources>
 
   <Grid x:Name="Root">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="232"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="304"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 
-    <!-- Боковое меню -->
+    <!-- Настройки и кнопки -->
     <Border Background="{DynamicResource Side}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
-      <DockPanel Margin="14,18,14,14">
-        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,0,0,26">
+      <DockPanel Margin="18,18,18,14">
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="2,0,0,22">
           <Grid Width="22" Height="22" VerticalAlignment="Center">
             <Border Width="14" Height="20" CornerRadius="3.5" BorderBrush="{DynamicResource Accent}" BorderThickness="2" Opacity="0.55"/>
             <Border Width="22" Height="5" CornerRadius="2" Background="{DynamicResource Accent}" VerticalAlignment="Center"/>
@@ -392,7 +376,7 @@
           <TextBlock Text="Scan Tool" FontSize="15" FontWeight="SemiBold" Margin="11,0,0,0" VerticalAlignment="Center"/>
         </StackPanel>
         <Grid DockPanel.Dock="Bottom">
-          <TextBlock x:Name="VersionText" Foreground="{DynamicResource Muted}" FontSize="11.5" FontFamily="{StaticResource Mono}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+          <TextBlock x:Name="VersionText" Foreground="{DynamicResource Muted}" FontSize="11.5" FontFamily="{StaticResource Mono}" VerticalAlignment="Center" Margin="2,0,0,0"/>
           <Button x:Name="ThemeButton" Style="{StaticResource Small}" Padding="10,5" HorizontalAlignment="Right"/>
         </Grid>
         <Grid x:Name="UpdateHost" DockPanel.Dock="Bottom" Visibility="Collapsed" Margin="0,0,0,12">
@@ -404,15 +388,100 @@
           </Border>
           <Canvas x:Name="UpdateCanvas" IsHitTestVisible="False" Visibility="Collapsed"/>
         </Grid>
-        <StackPanel>
-          <TextBlock Text="ОПЕРАЦИИ" Style="{StaticResource Label}" Margin="12,0,0,8"/>
-          <RadioButton x:Name="NavScan" Content="Сканирование" Style="{StaticResource Nav}" IsChecked="True"/>
-          <RadioButton x:Name="NavPages" Content="Страницы" Style="{StaticResource Nav}"/>
-          <RadioButton x:Name="NavSave" Content="Сохранение" Style="{StaticResource Nav}"/>
-        </StackPanel>
+        <Grid DockPanel.Dock="Bottom" Margin="0,14,0,16">
+          <Grid x:Name="ActionPanel">
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
+            <Button x:Name="PreviewButton" Content="Предпросмотр" Style="{StaticResource Ghost}" Padding="6,10"/>
+            <Button x:Name="ScanButton" Grid.Column="2" Content="Сканировать" Style="{StaticResource Primary}" Padding="6,10"/>
+            <Button x:Name="ScanMoreButton" Grid.Row="2" Content="Сканировать +" Style="{StaticResource Ghost}" Padding="6,10" ToolTip="Добавить страницу к этому же документу" ToolTipService.ShowOnDisabled="True"/>
+            <Button x:Name="SaveButton" Grid.Row="2" Grid.Column="2" Content="Сохранить PDF" Style="{StaticResource Ghost}" Padding="6,10"/>
+          </Grid>
+          <Button x:Name="CancelButton" Content="Остановить" Style="{StaticResource Ghost}" Visibility="Collapsed" VerticalAlignment="Top" Padding="6,10"/>
+        </Grid>
+
+        <ScrollViewer x:Name="OptionsPanel" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,0,-12,0">
+          <StackPanel Width="267" HorizontalAlignment="Left">
+            <Grid>
+              <TextBlock Text="Сканер" Style="{StaticResource Label}" VerticalAlignment="Bottom"/>
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,7">
+                <Button x:Name="AddIpButton" Content="По IP" Style="{StaticResource Small}" Padding="8,3" Margin="0,0,5,0" ToolTip="Добавить сетевой сканер по его адресу"/>
+                <Button x:Name="RefreshButton" Content="Обновить" Style="{StaticResource Small}" Padding="8,3"/>
+              </StackPanel>
+            </Grid>
+            <ComboBox x:Name="ScannerBox" AutomationProperties.Name="Сканер"/>
+            <StackPanel x:Name="NoticeBox" Visibility="Collapsed" Margin="2,8,0,0">
+              <TextBlock x:Name="NoticeTitle" FontWeight="SemiBold" TextWrapping="Wrap"/>
+              <TextBlock x:Name="NoticeText" Foreground="{DynamicResource Muted}" FontSize="12.5" TextWrapping="Wrap" LineHeight="18" Margin="0,3,0,0"/>
+            </StackPanel>
+            <StackPanel x:Name="IpPanel" Visibility="Collapsed" Margin="0,12,0,0">
+              <TextBlock Text="Адрес сетевого сканера" Style="{StaticResource Label}"/>
+              <DockPanel>
+                <Button x:Name="IpOkButton" DockPanel.Dock="Right" Content="Добавить" Style="{StaticResource Ghost}" Padding="12,9" Margin="8,0,0,0"/>
+                <TextBox x:Name="IpBox" AutomationProperties.Name="Адрес сетевого сканера"/>
+              </DockPanel>
+            </StackPanel>
+            <StackPanel x:Name="SourcePanel" Visibility="Collapsed" Margin="0,14,0,0">
+              <TextBlock Text="Откуда" Style="{StaticResource Label}"/>
+              <ComboBox x:Name="SourceBox" AutomationProperties.Name="Откуда"/>
+            </StackPanel>
+            <Grid Margin="0,14,0,0">
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+              <StackPanel>
+                <TextBlock Text="Разрешение" Style="{StaticResource Label}"/>
+                <ComboBox x:Name="DpiBox" AutomationProperties.Name="Разрешение"/>
+              </StackPanel>
+              <StackPanel Grid.Column="2">
+                <TextBlock Text="Размер" Style="{StaticResource Label}"/>
+                <ComboBox x:Name="PaperBox" AutomationProperties.Name="Размер"/>
+              </StackPanel>
+              <StackPanel Grid.Row="1" Margin="0,14,0,0">
+                <TextBlock Text="Цвет" Style="{StaticResource Label}"/>
+                <ComboBox x:Name="ModeBox" AutomationProperties.Name="Цвет"/>
+              </StackPanel>
+              <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,14,0,0">
+                <TextBlock Text="Формат" Style="{StaticResource Label}"/>
+                <ComboBox x:Name="FormatBox" AutomationProperties.Name="Формат"/>
+              </StackPanel>
+            </Grid>
+            <Expander x:Name="FileSection" Header="Файл и папка" Margin="0,16,0,0">
+              <StackPanel Margin="0,10,0,4">
+                <TextBlock Text="Имя файла" Style="{StaticResource Label}"/>
+                <TextBox x:Name="NameBox" AutomationProperties.Name="Имя файла"/>
+                <TextBlock x:Name="NameHint" Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap" LineHeight="18" Margin="2,6,0,12"/>
+                <TextBlock Text="Папка" Style="{StaticResource Label}"/>
+                <TextBox x:Name="FolderBox" IsReadOnly="True" AutomationProperties.Name="Папка"/>
+                <StackPanel Orientation="Horizontal" Margin="0,7,0,14">
+                  <Button x:Name="FolderButton" Content="Выбрать" Style="{StaticResource Small}"/>
+                  <Button x:Name="OpenFolderButton" Content="Открыть" Style="{StaticResource Small}" Margin="6,0,0,0"/>
+                </StackPanel>
+                <StackPanel x:Name="QualityPanel">
+                  <TextBlock x:Name="QualityLabel" Style="{StaticResource Label}"/>
+                  <Slider x:Name="QualitySlider" Minimum="30" Maximum="100" AutomationProperties.Name="Качество"/>
+                </StackPanel>
+                <CheckBox x:Name="SeparateBox" Content="Каждая страница отдельно"/>
+                <CheckBox x:Name="AutoSaveBox" Content="Сохранять сразу после скана"/>
+              </StackPanel>
+            </Expander>
+            <Expander x:Name="AdjustSection" Header="Цвет и яркость страницы" Margin="0,4,0,0">
+              <StackPanel x:Name="AdjustPanel" Margin="0,10,0,4">
+                <ComboBox x:Name="PageModeBox" Margin="0,0,0,14" AutomationProperties.Name="Цвет страницы"/>
+                <TextBlock x:Name="BrightnessLabel" Text="Яркость: 0" Style="{StaticResource Label}"/>
+                <Slider x:Name="BrightnessSlider" Minimum="-100" Maximum="100" AutomationProperties.Name="Яркость"/>
+                <TextBlock x:Name="ContrastLabel" Text="Контраст: 0" Style="{StaticResource Label}"/>
+                <Slider x:Name="ContrastSlider" Minimum="-100" Maximum="100" AutomationProperties.Name="Контраст"/>
+                <CheckBox x:Name="LevelsBox" Content="Автоуровни" Margin="0,4,0,10"/>
+                <CheckBox x:Name="InvertBox" Content="Негатив"/>
+                <Button x:Name="ApplyAllButton" Content="Применить ко всем" Style="{StaticResource Small}" HorizontalAlignment="Left"/>
+              </StackPanel>
+            </Expander>
+          </StackPanel>
+        </ScrollViewer>
       </DockPanel>
     </Border>
 
+    <!-- Изображение -->
     <Grid Grid.Column="1">
       <Grid.RowDefinitions><RowDefinition Height="40"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
 
@@ -428,145 +497,26 @@
         </Button>
       </StackPanel>
 
-      <!-- Сканирование -->
-      <ScrollViewer x:Name="ScanPanel" Grid.Row="1" VerticalScrollBarVisibility="Auto" Focusable="False">
-        <StackPanel Margin="44,4,44,12" MaxWidth="680">
-          <TextBlock Text="Сканирование" Style="{StaticResource Title}"/>
-          <TextBlock Text="Выберите сканер и положите документ. Чтобы отсканировать только часть листа, начните с предпросмотра." Style="{StaticResource Subtitle}"/>
+      <DockPanel Grid.Row="1" Margin="20,0,20,4">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8" MinHeight="31">
+          <Button x:Name="ImportButton" DockPanel.Dock="Right" Content="Открыть файл" Style="{StaticResource Tool}" VerticalAlignment="Top"/>
           <Grid>
-            <TextBlock Text="Сканер" Style="{StaticResource Label}" VerticalAlignment="Bottom"/>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,8">
-              <Button x:Name="AddIpButton" Content="По IP-адресу" Style="{StaticResource Small}" Margin="0,0,6,0"/>
-              <Button x:Name="RefreshButton" Content="Обновить" Style="{StaticResource Small}"/>
-            </StackPanel>
+            <TextBlock x:Name="ViewHint" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="2,0,0,0"/>
+            <WrapPanel x:Name="Tools" Margin="-9,0,0,0" Visibility="Collapsed">
+              <Button x:Name="LeftButton" Content="↺" Style="{StaticResource Tool}" ToolTip="Повернуть влево" AutomationProperties.Name="Повернуть влево"/>
+              <Button x:Name="RightButton" Content="↻" Style="{StaticResource Tool}" ToolTip="Повернуть вправо" AutomationProperties.Name="Повернуть вправо"/>
+              <Button x:Name="MirrorButton" Content="Отразить" Style="{StaticResource Tool}"/>
+              <Button x:Name="DeskewButton" Content="Выровнять" Style="{StaticResource Tool}"/>
+              <Button x:Name="AutoCropButton" Content="Убрать поля" Style="{StaticResource Tool}"/>
+              <Button x:Name="CropButton" Content="Обрезать" Style="{StaticResource Tool}" ToolTip="Сначала выделите область мышью" ToolTipService.ShowOnDisabled="True"/>
+              <Button x:Name="ResetButton" Content="Исходное" Style="{StaticResource Tool}" ToolTip="Вернуть страницу в исходный вид"/>
+              <Button x:Name="UpButton" Content="↑" Style="{StaticResource Tool}" ToolTip="Передвинуть страницу выше" AutomationProperties.Name="Передвинуть страницу выше"/>
+              <Button x:Name="DownButton" Content="↓" Style="{StaticResource Tool}" ToolTip="Передвинуть страницу ниже" AutomationProperties.Name="Передвинуть страницу ниже"/>
+              <Button x:Name="DeleteButton" Content="Удалить" Style="{StaticResource Tool}"/>
+            </WrapPanel>
           </Grid>
-          <ListBox x:Name="ScannerBox" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource CardItem}" AutomationProperties.Name="Сканер">
-            <ListBox.Template><ControlTemplate TargetType="ListBox"><ItemsPresenter/></ControlTemplate></ListBox.Template>
-            <ListBox.ItemTemplate>
-              <DataTemplate>
-                <StackPanel>
-                  <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource Text}" TextTrimming="CharacterEllipsis"/>
-                  <TextBlock Text="{Binding Subtitle}" Foreground="{DynamicResource Muted}" FontFamily="{StaticResource Mono}" FontSize="12" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
-                </StackPanel>
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
-          <Border x:Name="NoticeBox" Visibility="Collapsed" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10" Padding="14,11" Margin="0,0,0,6">
-            <StackPanel>
-              <TextBlock x:Name="NoticeTitle" FontWeight="SemiBold" TextWrapping="Wrap"/>
-              <TextBlock x:Name="NoticeText" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" LineHeight="20" Margin="0,4,0,0"/>
-            </StackPanel>
-          </Border>
-          <StackPanel x:Name="IpPanel" Visibility="Collapsed" Margin="0,6,0,6">
-            <TextBlock Text="Адрес сетевого сканера" Style="{StaticResource Label}"/>
-            <DockPanel>
-              <Button x:Name="IpOkButton" DockPanel.Dock="Right" Content="Добавить" Style="{StaticResource Ghost}" Margin="8,0,0,0"/>
-              <TextBox x:Name="IpBox" AutomationProperties.Name="Адрес сетевого сканера"/>
-            </DockPanel>
-          </StackPanel>
-          <Grid Margin="0,12,0,0">
-            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
-            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-            <StackPanel>
-              <TextBlock Text="Откуда сканировать" Style="{StaticResource Label}"/>
-              <ComboBox x:Name="SourceBox" AutomationProperties.Name="Откуда сканировать"/>
-            </StackPanel>
-            <StackPanel Grid.Column="2">
-              <TextBlock Text="Цвет" Style="{StaticResource Label}"/>
-              <ComboBox x:Name="ModeBox" AutomationProperties.Name="Цвет"/>
-            </StackPanel>
-            <StackPanel Grid.Row="1" Margin="0,16,0,0">
-              <TextBlock Text="Разрешение" Style="{StaticResource Label}"/>
-              <ComboBox x:Name="DpiBox" AutomationProperties.Name="Разрешение"/>
-            </StackPanel>
-            <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,16,0,0">
-              <TextBlock Text="Размер листа" Style="{StaticResource Label}"/>
-              <ComboBox x:Name="PaperBox" AutomationProperties.Name="Размер листа"/>
-            </StackPanel>
-          </Grid>
-          <CheckBox x:Name="DriverUiBox" Content="Показать окно драйвера" Margin="0,18,0,0"/>
-          <StackPanel Orientation="Horizontal" Margin="0,24,0,0">
-            <Button x:Name="ScanButton" Content="Сканировать" Style="{StaticResource Primary}"/>
-            <Button x:Name="PreviewButton" Content="Предпросмотр" Style="{StaticResource Ghost}" Margin="8,0,0,0"/>
-            <Button x:Name="ImportButton" Content="Открыть изображения" Style="{StaticResource Ghost}" Margin="8,0,0,0"/>
-          </StackPanel>
-        </StackPanel>
-      </ScrollViewer>
-
-      <!-- Выполнение -->
-      <Grid x:Name="RunPanel" Grid.Row="1" Visibility="Collapsed" Margin="44,4,44,12">
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <StackPanel>
-          <TextBlock x:Name="RunTitle" Text="Сканирование" Style="{StaticResource Title}"/>
-          <TextBlock Text="Выполняется" Style="{StaticResource Subtitle}" Margin="0,8,0,14"/>
-          <TextBlock x:Name="RunLine" Text="0 с" FontFamily="{StaticResource Mono}" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,0,0,18"/>
-          <Border Background="{DynamicResource Side}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="12" Padding="26,28">
-            <Grid>
-              <Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/><ColumnDefinition Width="180"/></Grid.ColumnDefinitions>
-              <StackPanel>
-                <Border Style="{StaticResource Tile}">
-                  <Path Data="M3,15 H31 V25 H3 Z M3,15 L8,6 H26 L31,15 M8,20 H19 M25,20 H26" Stroke="{DynamicResource Text}" StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </Border>
-                <TextBlock x:Name="RunSource" FontWeight="SemiBold" TextAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,13,0,0"/>
-                <TextBlock x:Name="RunSourceSub" FontFamily="{StaticResource Mono}" FontSize="12" Foreground="{DynamicResource Muted}" TextAlignment="Center" Margin="0,4,0,0"/>
-              </StackPanel>
-              <Canvas x:Name="Flow" Grid.Column="1" Height="76" VerticalAlignment="Top" ClipToBounds="True"/>
-              <StackPanel Grid.Column="2">
-                <Border Style="{StaticResource Tile}">
-                  <Path Data="M4,2 H17 L24,9 V30 H4 Z M17,2 V9 H24 M9,16 H19 M9,22 H16" Stroke="{DynamicResource Text}" StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </Border>
-                <TextBlock x:Name="RunTarget" FontWeight="SemiBold" TextAlignment="Center" Margin="0,13,0,0"/>
-                <TextBlock x:Name="RunTargetSub" FontFamily="{StaticResource Mono}" FontSize="12" Foreground="{DynamicResource Muted}" TextAlignment="Center" Margin="0,4,0,0"/>
-              </StackPanel>
-            </Grid>
-          </Border>
-        </StackPanel>
-        <Button x:Name="CancelButton" Grid.Row="2" Content="Остановить" Style="{StaticResource Ghost}" HorizontalAlignment="Left"/>
-      </Grid>
-
-      <!-- Страницы и предпросмотр -->
-      <DockPanel x:Name="PagesPanel" Grid.Row="1" Visibility="Collapsed" Margin="32,4,32,8">
-        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-          <TextBlock x:Name="PagesTitle" Text="Страницы" Style="{StaticResource Title}"/>
-          <TextBlock x:Name="PreviewHint" Text="Выделите мышью нужную область или сканируйте весь лист." Style="{StaticResource Subtitle}" Margin="0,6,0,4"/>
-          <WrapPanel x:Name="Tools" Margin="-9,8,0,0">
-            <Button x:Name="LeftButton" Content="↺ Влево" Style="{StaticResource Tool}"/>
-            <Button x:Name="RightButton" Content="↻ Вправо" Style="{StaticResource Tool}"/>
-            <Button x:Name="MirrorButton" Content="Отразить" Style="{StaticResource Tool}"/>
-            <Button x:Name="DeskewButton" Content="Выровнять" Style="{StaticResource Tool}"/>
-            <Button x:Name="AutoCropButton" Content="Убрать поля" Style="{StaticResource Tool}"/>
-            <Button x:Name="CropButton" Content="Обрезать" Style="{StaticResource Tool}" ToolTip="Сначала выделите область мышью" ToolTipService.ShowOnDisabled="True"/>
-            <Button x:Name="ResetButton" Content="Исходное" Style="{StaticResource Tool}" ToolTip="Вернуть страницу в исходный вид"/>
-            <Button x:Name="UpButton" Content="↑" Style="{StaticResource Tool}" ToolTip="Передвинуть страницу выше" AutomationProperties.Name="Передвинуть страницу выше"/>
-            <Button x:Name="DownButton" Content="↓" Style="{StaticResource Tool}" ToolTip="Передвинуть страницу ниже" AutomationProperties.Name="Передвинуть страницу ниже"/>
-            <Button x:Name="DeleteButton" Content="Удалить" Style="{StaticResource Tool}"/>
-          </WrapPanel>
-        </StackPanel>
-        <Grid DockPanel.Dock="Bottom" Margin="0,12,0,0">
-          <StackPanel x:Name="PageActions" Orientation="Horizontal">
-            <Button x:Name="QuickSaveButton" Content="Сохранить PDF" Style="{StaticResource Primary}"/>
-            <Button x:Name="ScanMoreButton" Content="Сканировать ещё" Style="{StaticResource Ghost}" Margin="8,0,0,0"/>
-            <Button x:Name="ImportButton2" Content="Добавить файл" Style="{StaticResource Ghost}" Margin="8,0,0,0"/>
-          </StackPanel>
-          <StackPanel x:Name="PreviewActions" Orientation="Horizontal" Visibility="Collapsed">
-            <Button x:Name="ScanAreaButton" Content="Сканировать" Style="{StaticResource Primary}"/>
-            <Button x:Name="PreviewBackButton" Content="Назад" Style="{StaticResource Ghost}" Margin="8,0,0,0"/>
-          </StackPanel>
-        </Grid>
-        <ScrollViewer x:Name="AdjustScroll" DockPanel.Dock="Right" Width="222" Margin="18,0,-10,0" VerticalScrollBarVisibility="Auto" Focusable="False">
-          <StackPanel x:Name="AdjustPanel" Margin="0,0,10,0">
-            <TextBlock Text="Цвет страницы" Style="{StaticResource Label}"/>
-            <ComboBox x:Name="PageModeBox" Margin="0,0,0,16" AutomationProperties.Name="Цвет страницы"/>
-            <TextBlock x:Name="BrightnessLabel" Text="Яркость: 0" Style="{StaticResource Label}"/>
-            <Slider x:Name="BrightnessSlider" Minimum="-100" Maximum="100" AutomationProperties.Name="Яркость"/>
-            <TextBlock x:Name="ContrastLabel" Text="Контраст: 0" Style="{StaticResource Label}"/>
-            <Slider x:Name="ContrastSlider" Minimum="-100" Maximum="100" AutomationProperties.Name="Контраст"/>
-            <CheckBox x:Name="LevelsBox" Content="Автоуровни" Margin="0,6,0,10"/>
-            <CheckBox x:Name="InvertBox" Content="Негатив"/>
-            <Button x:Name="ApplyAllButton" Content="Применить ко всем" Style="{StaticResource Ghost}" Margin="0,8,0,0"/>
-          </StackPanel>
-        </ScrollViewer>
-        <ListBox x:Name="PagesBox" DockPanel.Dock="Left" Width="98" Margin="0,0,10,0" Background="Transparent" BorderThickness="0" Padding="0"
+        </DockPanel>
+        <ListBox x:Name="PagesBox" DockPanel.Dock="Left" Width="98" Margin="0,0,8,0" Background="Transparent" BorderThickness="0" Padding="0" Visibility="Collapsed"
                  ItemContainerStyle="{StaticResource PageItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Страницы">
           <ListBox.ItemTemplate>
             <DataTemplate>
@@ -577,49 +527,39 @@
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
-        <Border Background="{DynamicResource Side}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="12" Padding="12">
-          <ScrollViewer x:Name="Viewer" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Focusable="False">
-            <Grid x:Name="Sheet" HorizontalAlignment="Center" VerticalAlignment="Center" Background="White" Cursor="Cross">
-              <Image x:Name="Picture" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
-              <Canvas ClipToBounds="True">
-                <Rectangle x:Name="Selection" Stroke="#C6613F" StrokeThickness="2" Fill="#26D97757" Visibility="Collapsed"/>
-              </Canvas>
-            </Grid>
-          </ScrollViewer>
+        <Border Background="{DynamicResource Side}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="12" Padding="14">
+          <Grid>
+            <StackPanel x:Name="EmptyPanel" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="340">
+              <Border Width="118" Height="166" CornerRadius="8" BorderBrush="{DynamicResource Line}" BorderThickness="2" HorizontalAlignment="Center">
+                <Border Height="3" Background="{DynamicResource Accent}" VerticalAlignment="Center" Margin="-12,0" CornerRadius="1.5"/>
+              </Border>
+              <TextBlock Text="Положите документ и нажмите «Сканировать»" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,18,0,0"/>
+            </StackPanel>
+            <ScrollViewer x:Name="Viewer" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Focusable="False">
+              <Grid x:Name="Sheet" HorizontalAlignment="Center" VerticalAlignment="Center" Background="White" Cursor="Cross" Visibility="Collapsed">
+                <Image x:Name="Picture" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <Canvas ClipToBounds="True">
+                  <Rectangle x:Name="Selection" Stroke="#C6613F" StrokeThickness="2" Fill="#26D97757" Visibility="Collapsed"/>
+                  <!-- Световая линейка сканера -->
+                  <Grid x:Name="Beam" Height="74" Visibility="Collapsed" IsHitTestVisible="False" Width="{Binding ActualWidth, ElementName=Sheet}">
+                    <Border x:Name="BeamGlow">
+                      <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                          <GradientStop Color="#00D97757" Offset="0"/>
+                          <GradientStop Color="#70D97757" Offset="1"/>
+                        </LinearGradientBrush>
+                      </Border.Background>
+                    </Border>
+                    <Border Height="3" Background="#D97757" VerticalAlignment="Bottom"/>
+                  </Grid>
+                </Canvas>
+              </Grid>
+            </ScrollViewer>
+          </Grid>
         </Border>
       </DockPanel>
 
-      <!-- Сохранение -->
-      <ScrollViewer x:Name="SavePanel" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Focusable="False">
-        <StackPanel Margin="44,4,44,12" MaxWidth="680">
-          <TextBlock Text="Сохранение" Style="{StaticResource Title}"/>
-          <TextBlock x:Name="SaveSubtitle" Style="{StaticResource Subtitle}"/>
-          <TextBlock Text="Формат" Style="{StaticResource Label}"/>
-          <ComboBox x:Name="FormatBox" AutomationProperties.Name="Формат"/>
-          <StackPanel x:Name="QualityPanel" Margin="0,16,0,0">
-            <TextBlock x:Name="QualityLabel" Style="{StaticResource Label}"/>
-            <Slider x:Name="QualitySlider" Minimum="30" Maximum="100" AutomationProperties.Name="Качество"/>
-          </StackPanel>
-          <TextBlock Text="Имя файла" Style="{StaticResource Label}" Margin="0,16,0,8"/>
-          <TextBox x:Name="NameBox" AutomationProperties.Name="Имя файла"/>
-          <TextBlock x:Name="NameHint" Foreground="{DynamicResource Muted}" FontFamily="{StaticResource Mono}" FontSize="12" TextWrapping="Wrap" LineHeight="19" Margin="2,7,0,0"/>
-          <TextBlock Text="Папка" Style="{StaticResource Label}" Margin="0,16,0,8"/>
-          <DockPanel>
-            <Button x:Name="FolderButton" DockPanel.Dock="Right" Content="Обзор" Style="{StaticResource Ghost}" Margin="8,0,0,0"/>
-            <TextBox x:Name="FolderBox" IsReadOnly="True" AutomationProperties.Name="Папка"/>
-          </DockPanel>
-          <CheckBox x:Name="SeparateBox" Content="Каждая страница отдельным файлом" Margin="0,18,0,0"/>
-          <CheckBox x:Name="AutoSaveBox" Content="Сохранять сразу после сканирования" Margin="0,10,0,0"/>
-          <StackPanel Orientation="Horizontal" Margin="0,24,0,0">
-            <Button x:Name="SaveButton" Content="Сохранить" Style="{StaticResource Primary}"/>
-            <Button x:Name="OpenFolderButton" Content="Открыть папку" Style="{StaticResource Ghost}" Margin="8,0,0,0"/>
-          </StackPanel>
-        </StackPanel>
-      </ScrollViewer>
-
-      <!-- Строка состояния -->
-      <DockPanel Grid.Row="2" Margin="32,6,24,12" MinHeight="22">
-        <TextBlock DockPanel.Dock="Right" Text="Ctrl+S сохранить  ·  F5 обновить" Foreground="{DynamicResource Muted}" FontFamily="{StaticResource Mono}" FontSize="12" VerticalAlignment="Center" Margin="16,0,0,0"/>
+      <DockPanel Grid.Row="2" Margin="22,6,22,12" MinHeight="22">
         <TextBlock x:Name="Spark" Text="●" Width="20" FontSize="12" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,-1,0,0"/>
         <TextBlock x:Name="StatusText" FontFamily="{StaticResource Mono}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
       </DockPanel>

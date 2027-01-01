@@ -2,6 +2,8 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
 namespace ScanTool
@@ -12,7 +14,7 @@ namespace ScanTool
         const int Control = 1, ImageGroup = 2;
         const ushort Success = 0, CheckStatus = 2, CancelRc = 3, DsEvent = 4, XferDone = 6;
         const ushort CapabilityDat = 1, EventDat = 2, IdentityDat = 3, ParentDat = 4, PendingDat = 5,
-                     StatusDat = 8, UiDat = 9, LayoutDat = 0x102, NativeDat = 0x104;
+                     StatusDat = 8, UiDat = 9, LayoutDat = 0x102, NativeDat = 0x104, InfoDat = 0x101, MemoryDat = 0x103, MemorySetupDat = 6;
         const ushort Get = 1, GetFirst = 4, GetNext = 5, Set = 6, Reset = 7;
 
         [StructLayout(LayoutKind.Sequential, Pack = 2, CharSet = CharSet.Ansi)]
@@ -33,6 +35,16 @@ namespace ScanTool
         [StructLayout(LayoutKind.Sequential, Pack = 2)] struct Capability { public ushort Cap, Type; public IntPtr Handle; }
         [StructLayout(LayoutKind.Sequential, Pack = 2)] struct Status { public ushort Code, Data; }
         [StructLayout(LayoutKind.Sequential, Pack = 2)] struct Layout { public int L, T, R, B; public uint Doc, Page, Frame; }
+        [StructLayout(LayoutKind.Sequential, Pack = 2)] struct MemorySetup { public uint Min, Max, Preferred; }
+        [StructLayout(LayoutKind.Sequential, Pack = 2)] struct MemoryXfer { public ushort Compression; public uint BytesPerRow, Columns, Rows, X, Y, Written, Flags, Length; public IntPtr Data; }
+        [StructLayout(LayoutKind.Sequential, Pack = 2)]
+        struct ImageInfo
+        {
+            public int XRes, YRes, Width, Length;
+            public short Samples;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 8)] public short[] BitsPerSample;
+            public short Bits; public ushort Planar; public short PixelType; public ushort Compression;
+        }
         [StructLayout(LayoutKind.Sequential)] struct Msg { public IntPtr Hwnd; public uint Message; public IntPtr W, L; public uint Time; public int X, Y; }
 
         const string Dll = "twain_32.dll";
@@ -45,6 +57,10 @@ namespace ScanTool
         [DllImport(Dll, EntryPoint = "#1")] static extern ushort Dsm([In, Out] Identity app, [In, Out] Identity src, uint dg, ushort dat, ushort msg, ref Status s);
         [DllImport(Dll, EntryPoint = "#1")] static extern ushort Dsm([In, Out] Identity app, [In, Out] Identity src, uint dg, ushort dat, ushort msg, ref Layout l);
         [DllImport(Dll, EntryPoint = "#1")] static extern ushort Dsm([In, Out] Identity app, [In, Out] Identity src, uint dg, ushort dat, ushort msg, ref IntPtr dib);
+
+        [DllImport(Dll, EntryPoint = "#1")] static extern ushort Dsm([In, Out] Identity app, [In, Out] Identity src, uint dg, ushort dat, ushort msg, ref MemorySetup m);
+        [DllImport(Dll, EntryPoint = "#1")] static extern ushort Dsm([In, Out] Identity app, [In, Out] Identity src, uint dg, ushort dat, ushort msg, ref MemoryXfer m);
+        [DllImport(Dll, EntryPoint = "#1")] static extern ushort Dsm([In, Out] Identity app, [In, Out] Identity src, uint dg, ushort dat, ushort msg, ref ImageInfo i);
 
         [DllImport("kernel32")] static extern IntPtr GlobalAlloc(uint flags, UIntPtr size);
         [DllImport("kernel32")] static extern IntPtr GlobalLock(IntPtr h);
@@ -116,37 +132,39 @@ namespace ScanTool
                 if (src == null) throw new ScanException("TWAIN-драйвер не найден. Обновите список сканеров.");
                 if (Dsm(app, IntPtr.Zero, Control, IdentityDat, 0x401, src) != Success)
                     throw new ScanException("Драйвер не смог открыть сканер. Проверьте питание, кабель и не занят ли он другой программой.");
-                try { Acquire(app, src, hwnd, s, onPage); }
+                try
+                {
+                    // Полосами, чтобы скан было видно сразу; если драйвер так не умеет — страницей целиком.
+                    if (s.Source != PaperSource.Flatbed || !Acquire(app, src, hwnd, s, onPage, true)) Acquire(app, src, hwnd, s, onPage, false);
+                }
                 finally { Dsm(app, IntPtr.Zero, Control, IdentityDat, 0x402, src); }
             });
         }
 
-        static void Acquire(Identity app, Identity src, IntPtr hwnd, ScanSettings s, Action<BitmapSource> onPage)
+        static bool Acquire(Identity app, Identity src, IntPtr hwnd, ScanSettings s, Action<BitmapSource> onPage, bool strips)
         {
             bool feeder = s.Source != PaperSource.Flatbed;
-            SetCap(app, src, 0x0001, 1, feeder || s.ShowDriverUi ? 0xFFFFu : 1u); // число страниц; -1 = все
-            if (!s.ShowDriverUi)
-            {
-                bool feederSet = SetCap(app, src, 0x1002, 6, feeder ? 1u : 0u);
-                if (feeder && !feederSet) throw new ScanException("У этого сканера нет автоподатчика. Выберите «Стекло».");
-                if (feeder) SetCap(app, src, 0x1007, 6, 1);
-                bool duplex = s.Source == PaperSource.FeederDuplex;
-                if (!SetCap(app, src, 0x1013, 6, duplex ? 1u : 0u) && duplex)
-                    throw new ScanException("Этот сканер не поддерживает двустороннюю подачу.");
-                SetCap(app, src, 0x0102, 4, 0); // дюймы
-                SetCap(app, src, 0x0101, 4, s.Mode == ColorMode.Color ? 2u : 1u);
-                SetCap(app, src, 0x1118, 7, (uint)s.Dpi);
-                SetCap(app, src, 0x1119, 7, (uint)s.Dpi);
-                // Сканируем лист целиком, область вырезаем сами: драйвер Canon MF3010 сдвигает её к центру стекла.
-                var l = new Layout();
-                Dsm(app, src, ImageGroup, LayoutDat, Reset, ref l);
-            }
-            var ui = new UserInterface { Show = (ushort)(s.ShowDriverUi ? 1 : 0), Parent = s.ShowDriverUi && s.Owner != IntPtr.Zero ? s.Owner : hwnd };
+            if (!SetCap(app, src, 0x0103, 4, strips ? 2u : 0u) && strips) return false;
+            SetCap(app, src, 0x0001, 1, feeder ? 0xFFFFu : 1u); // число страниц; -1 = все
+            bool feederSet = SetCap(app, src, 0x1002, 6, feeder ? 1u : 0u);
+            if (feeder && !feederSet) throw new ScanException("У этого сканера нет автоподатчика. Выберите «Стекло».");
+            if (feeder) SetCap(app, src, 0x1007, 6, 1);
+            bool duplex = s.Source == PaperSource.FeederDuplex;
+            if (!SetCap(app, src, 0x1013, 6, duplex ? 1u : 0u) && duplex)
+                throw new ScanException("Этот сканер не поддерживает двустороннюю подачу.");
+            SetCap(app, src, 0x0102, 4, 0); // дюймы
+            SetCap(app, src, 0x0101, 4, s.Mode == ColorMode.Color ? 2u : 1u);
+            SetCap(app, src, 0x1118, 7, (uint)s.Dpi);
+            SetCap(app, src, 0x1119, 7, (uint)s.Dpi);
+            // Сканируем лист целиком, область вырезаем сами: драйвер Canon MF3010 сдвигает её к центру стекла.
+            var l = new Layout();
+            Dsm(app, src, ImageGroup, LayoutDat, Reset, ref l);
+            var ui = new UserInterface { Show = 0, Parent = hwnd };
             ushort rc = Dsm(app, src, Control, UiDat, 0x502, ref ui);
-            if (rc == CancelRc) return;
+            if (rc == CancelRc) return true;
             if (rc != Success && rc != CheckStatus) throw Failure(app, src);
             IntPtr buffer = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(Msg)));
-            try { Pump(app, src, buffer, s, onPage); }
+            try { return Pump(app, src, buffer, s, onPage, strips); }
             finally
             {
                 Marshal.FreeHGlobal(buffer);
@@ -154,7 +172,7 @@ namespace ScanTool
             }
         }
 
-        static void Pump(Identity app, Identity src, IntPtr buffer, ScanSettings s, Action<BitmapSource> onPage)
+        static bool Pump(Identity app, Identity src, IntPtr buffer, ScanSettings s, Action<BitmapSource> onPage, bool strips)
         {
             while (!s.Cancelled)
             {
@@ -167,31 +185,41 @@ namespace ScanTool
                 Marshal.StructureToPtr(m, buffer, false);
                 var ev = new Event { Msg = buffer };
                 ushort rc = Dsm(app, src, Control, EventDat, 0x601, ref ev);
-                if (ev.Message == 0x101) { Transfer(app, src, s, onPage); if (!s.ShowDriverUi) return; }
-                else if (ev.Message == 0x102 || ev.Message == 0x103) return;
+                if (ev.Message == 0x101) return Transfer(app, src, s, onPage, strips);
+                if (ev.Message == 0x102 || ev.Message == 0x103) return true;
                 if (rc != DsEvent) { TranslateMessage(ref m); DispatchMessage(ref m); }
             }
+            return true;
         }
 
-        static void Transfer(Identity app, Identity src, ScanSettings s, Action<BitmapSource> onPage)
+        static bool Transfer(Identity app, Identity src, ScanSettings s, Action<BitmapSource> onPage, bool strips)
         {
             var p = new Pending();
             try
             {
                 do
                 {
-                    IntPtr dib = IntPtr.Zero;
-                    ushort rc = Dsm(app, src, ImageGroup, NativeDat, Get, ref dib);
-                    if (rc == CancelRc) return;
-                    if (rc != XferDone) throw Failure(app, src);
                     BitmapSource image;
-                    try { image = FromDib(dib, s.Dpi); }
-                    finally { GlobalFree(dib); }
+                    if (strips)
+                    {
+                        if (!Strips(app, src, s, out image)) return false;
+                        if (image == null) return true; // остановлено
+                    }
+                    else
+                    {
+                        IntPtr dib = IntPtr.Zero;
+                        ushort rc = Dsm(app, src, ImageGroup, NativeDat, Get, ref dib);
+                        if (rc == CancelRc) return true;
+                        if (rc != XferDone) throw Failure(app, src);
+                        try { image = Crop(FromDib(dib, s.Dpi), s); }
+                        finally { GlobalFree(dib); }
+                    }
                     p = new Pending();
                     Dsm(app, src, Control, PendingDat, 0x701, ref p);
-                    onPage(s.ShowDriverUi ? image : Crop(image, s));
+                    onPage(image);
                 }
                 while (p.Count != 0 && !s.Cancelled);
+                return true;
             }
             finally
             {
@@ -200,18 +228,82 @@ namespace ScanTool
             }
         }
 
+        static double Fix32(int v) { return (short)(v & 0xFFFF) + ((v >> 16) & 0xFFFF) / 65536.0; }
+
+        /// <summary>Передача полосами. false — формат драйвера не подходит, нужна передача страницей.</summary>
+        static bool Strips(Identity app, Identity src, ScanSettings s, out BitmapSource image)
+        {
+            image = null;
+            var info = new ImageInfo();
+            if (Dsm(app, src, ImageGroup, InfoDat, Get, ref info) != Success || info.Width <= 0 || info.Length <= 0
+                || (info.Bits != 8 && info.Bits != 24) || info.Planar != 0 || info.Compression != 0) return false;
+            var setup = new MemorySetup();
+            if (Dsm(app, src, Control, MemorySetupDat, Get, ref setup) != Success || setup.Preferred == 0 || setup.Preferred > 64 << 20) return false;
+            double dx = Fix32(info.XRes), dy = Fix32(info.YRes);
+            if (dx < 30) dx = s.Dpi;
+            if (dy < 30) dy = s.Dpi;
+            var area = Area(info.Width, info.Length, dx, dy, s);
+            int step = info.Bits / 8, stride = (area.Width * step + 3) / 4 * 4;
+            var pixels = new byte[stride * area.Height];
+            for (int i = 0; i < pixels.Length; i++) pixels[i] = 255;
+            s.Live.Begin(area);
+            var strip = new byte[setup.Preferred];
+            IntPtr memory = Marshal.AllocHGlobal((int)setup.Preferred);
+            try
+            {
+                int next = 0;
+                ushort rc;
+                do
+                {
+                    if (s.Cancelled) return true;
+                    var x = new MemoryXfer { Flags = 9, Length = setup.Preferred, Data = memory }; // память программы, указатель
+                    rc = Dsm(app, src, ImageGroup, MemoryDat, Get, ref x);
+                    if (rc == CancelRc) return true;
+                    if (rc != Success && rc != XferDone) throw Failure(app, src);
+                    int row = (int)x.BytesPerRow, rows = row == 0 ? 0 : (int)Math.Min(x.Rows, x.Written / x.BytesPerRow);
+                    if (rows == 0 || row < info.Width * step) continue;
+                    Marshal.Copy(memory, strip, 0, rows * row);
+                    for (int i = 0; i < rows; i++)
+                    {
+                        int y = next + i - area.Y;
+                        if (y < 0 || y >= area.Height) continue;
+                        int from = i * row + area.X * step, to = y * stride;
+                        if (step == 1) Buffer.BlockCopy(strip, from, pixels, to, area.Width);
+                        else for (int k = area.Width; k > 0; k--, from += 3, to += 3)
+                        {
+                            pixels[to] = strip[from + 2]; // TWAIN отдаёт RGB
+                            pixels[to + 1] = strip[from + 1];
+                            pixels[to + 2] = strip[from];
+                        }
+                    }
+                    s.Live.Rows(next, rows, strip, 0, row, info.Bits, true);
+                    next += rows;
+                }
+                while (rc != XferDone);
+            }
+            finally { Marshal.FreeHGlobal(memory); }
+            image = BitmapSource.Create(area.Width, area.Height, dx, dy, step == 1 ? PixelFormats.Gray8 : PixelFormats.Bgr24, null, pixels, stride);
+            image.Freeze();
+            return true;
+        }
         /// <summary>Вырезает выбранную область (в дюймах) из полного скана.</summary>
         public static BitmapSource Crop(BitmapSource b, ScanSettings s)
         {
             if (s.Width <= 0 || s.Height <= 0) return b;
-            int x = Math.Max(0, Math.Min(b.PixelWidth - 1, (int)Math.Round(s.X * b.DpiX)));
-            int y = Math.Max(0, Math.Min(b.PixelHeight - 1, (int)Math.Round(s.Y * b.DpiY)));
-            int w = Math.Max(1, Math.Min(b.PixelWidth - x, (int)Math.Round(s.Width * b.DpiX)));
-            int h = Math.Max(1, Math.Min(b.PixelHeight - y, (int)Math.Round(s.Height * b.DpiY)));
-            var part = new CroppedBitmap(b, new System.Windows.Int32Rect(x, y, w, h));
+            var part = new CroppedBitmap(b, Area(b.PixelWidth, b.PixelHeight, b.DpiX, b.DpiY, s));
             part.Freeze();
             return part;
         }
+
+        static Int32Rect Area(int width, int height, double dx, double dy, ScanSettings s)
+        {
+            if (s.Width <= 0 || s.Height <= 0) return new Int32Rect(0, 0, width, height);
+            int x = Math.Max(0, Math.Min(width - 1, (int)Math.Round(s.X * dx)));
+            int y = Math.Max(0, Math.Min(height - 1, (int)Math.Round(s.Y * dy)));
+            return new Int32Rect(x, y, Math.Max(1, Math.Min(width - x, (int)Math.Round(s.Width * dx))),
+                Math.Max(1, Math.Min(height - y, (int)Math.Round(s.Height * dy))));
+        }
+
         static bool SetCap(Identity app, Identity src, ushort cap, ushort type, uint value)
         {
             IntPtr h = GlobalAlloc(0x42, (UIntPtr)6);
@@ -235,10 +327,10 @@ namespace ScanTool
             switch (st.Code)
             {
                 case 2: return new ScanException("Драйверу не хватило памяти. Уменьшите разрешение.");
-                case 20: return new ScanException("Замятие бумаги. Извлеките лист и повторите.");
-                case 21: return new ScanException("Сканер подал несколько листов сразу.");
+                case 20: return new ScanException("Замятие бумаги. Извлеките лист и повторите.") { Final = true };
+                case 21: return new ScanException("Сканер подал несколько листов сразу.") { Final = true };
                 case 23: return new ScanException("Сканер не отвечает. Проверьте питание и кабель.");
-                case 27: return new ScanException("Открыта крышка сканера.");
+                case 27: return new ScanException("Открыта крышка сканера.") { Final = true };
                 default: return new ScanException("TWAIN-драйвер вернул ошибку " + st.Code + ".");
             }
         }

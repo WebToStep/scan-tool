@@ -29,7 +29,7 @@ namespace ScanTool
                 found[url] = name ?? new Uri(url).Host;
             }
             foreach (var p in Discover(1800)) if (!found.ContainsKey(p.Key)) found[p.Key] = p.Value;
-            return found.Select(p => new ScannerInfo { Id = p.Key, Name = p.Value, Kind = "Сеть", Backend = this }).ToList();
+            return found.Select(p => new ScannerInfo { Id = p.Key, Name = p.Value, Kind = "Сеть", Backend = this, Sources = Sources(p.Key) }).ToList();
         }
 
         /// <summary>«192.168.1.20» → «http://192.168.1.20/eSCL/».</summary>
@@ -47,6 +47,16 @@ namespace ScanTool
         {
             var x = Capabilities(url).Descendants().FirstOrDefault(e => e.Name.LocalName == "MakeAndModel");
             return x == null ? new Uri(url).Host : x.Value;
+        }
+
+        static int Sources(string url)
+        {
+            try
+            {
+                var names = Capabilities(url).Descendants().Select(e => e.Name.LocalName).ToList();
+                return (names.Contains("PlatenInputCaps") ? 1 : 0) | (names.Contains("AdfSimplexInputCaps") ? 2 : 0) | (names.Contains("AdfDuplexInputCaps") ? 4 : 0);
+            }
+            catch (Exception) { return 0; } // не отвечает
         }
 
         static HttpWebRequest Request(string url, string method, int timeout)

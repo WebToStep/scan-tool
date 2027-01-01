@@ -7,6 +7,15 @@ using System.Windows.Media.Imaging;
 
 namespace ScanTool
 {
+    /// <summary>Свойства WIA-сканера независимо от версии интерфейса.</summary>
+    interface IWiaProps
+    {
+        int Get(int id, int fallback);
+        bool Set(int id, int value);
+        /// <summary>Верхняя граница диапазона или 0.</summary>
+        int Max(int id);
+    }
+
     /// <summary>Сканеры с WIA-драйвером (USB и сетевые WSD), Windows 7 и новее.</summary>
     public class WiaBackend : IScanBackend
     {
@@ -55,9 +64,31 @@ namespace ScanTool
                 if ((int)info.Type != 1) continue; // 1 = сканер
                 string id = info.DeviceID;
                 string name = Convert.ToString(GetValue((object)info, "Name"));
-                list.Add(new ScannerInfo { Id = id, Name = name.Length > 0 ? name : id, Kind = "WIA", Backend = this });
+                int sources = 0;
+                try
+                {
+                    int caps = Number(GetValue((object)info.Connect(), 3086), 0);
+                    sources = ((caps & 2) != 0 ? 1 : 0) | ((caps & 1) != 0 ? 2 : 0) | ((caps & 5) == 5 ? 4 : 0);
+                }
+                catch (COMException) { } // выключен или занят
+                list.Add(new ScannerInfo { Id = id, Name = name.Length > 0 ? name : id, Kind = "WIA", Backend = this, Sources = sources });
             }
             return list;
+        }
+
+        class Automation : IWiaProps
+        {
+            readonly object item;
+            public Automation(object item) { this.item = item; }
+            public int Get(int id, int fallback) { return Number(GetValue(item, id), fallback); }
+            public bool Set(int id, int value) { return SetValue(item, id, value); }
+            public int Max(int id)
+            {
+                dynamic p = FindProperty(item, id);
+                if (p == null) return 0;
+                try { return (int)p.SubTypeMax; } // подтип «диапазон»
+                catch (COMException) { return 0; }
+            }
         }
 
         static object First(object collection)
@@ -68,8 +99,13 @@ namespace ScanTool
 
         public void Scan(ScannerInfo scanner, ScanSettings s, Action<BitmapSource> onPage)
         {
-            try { ScanCore(scanner, s, onPage); }
-            catch (COMException e) { throw new ScanException(Explain(e.ErrorCode), e); }
+            try
+            {
+                // По частям умеет только WIA 2.0; для автоподатчика оставлен проверенный способ.
+                if (s.Source == PaperSource.Flatbed && Wia2.Scan(scanner.Id, s, onPage)) return;
+                ScanCore(scanner, s, onPage);
+            }
+            catch (COMException e) { uint code = unchecked((uint)e.ErrorCode); throw new ScanException(Explain(e.ErrorCode), e) { Final = code >= 0x80210002 && code <= 0x80210004 || code == 0x8021000D || code == 0x80210016 }; }
         }
 
         static void ScanCore(ScannerInfo scanner, ScanSettings s, Action<BitmapSource> onPage)
@@ -88,12 +124,7 @@ namespace ScanTool
             if (feeder) SetValue((object)device, 3096, 1);
 
             object item = First((object)device.Items);
-            SetValue(item, 6146, s.Mode == ColorMode.Color ? 1 : 2);
-            SetValue(item, 6147, s.Dpi);
-            SetValue(item, 6148, s.Dpi);
-            int dx = Number(GetValue(item, 6147), s.Dpi), dy = Number(GetValue(item, 6148), s.Dpi);
-            SetArea(item, 6149, 6151, s.X, s.Width, dx);
-            SetArea(item, 6150, 6152, s.Y, s.Height, dy);
+            int dx = Setup(new Automation(item), s);
 
             int pages = 0;
             while (!s.Cancelled)
@@ -116,25 +147,31 @@ namespace ScanTool
 
         static int Number(object v, int fallback) { return v == null ? fallback : Convert.ToInt32(v); }
 
-        static void SetArea(object item, int posId, int extentId, double start, double size, int dpi)
+        /// <summary>Цвет, разрешение и область. Возвращает принятое разрешение.</summary>
+        internal static int Setup(IWiaProps p, ScanSettings s)
         {
-            SetValue(item, posId, 0);
-            dynamic extent = FindProperty(item, extentId);
-            if (extent == null) return;
-            int max;
-            try { max = (int)extent.SubTypeMax; } // подтип «диапазон»
-            catch (COMException) { max = 0; }
-            int want = size > 0 ? (int)(size * dpi) : max;
-            if (max > 0) want = Math.Min(want, Math.Max(1, max - (int)(start * dpi)));
-            if (want > 0) SetValue(item, extentId, want);
-            if (start > 0)
-            {
-                SetValue(item, posId, (int)(start * dpi));
-                // Драйвер Canon MF3010 сам уменьшает размер при сдвиге начала, поэтому задаём его ещё раз.
-                if (want > 0) SetValue(item, extentId, want);
-            }
+            p.Set(6146, s.Mode == ColorMode.Color ? 1 : 2);
+            p.Set(6147, s.Dpi);
+            p.Set(6148, s.Dpi);
+            int dx = p.Get(6147, s.Dpi), dy = p.Get(6148, s.Dpi);
+            SetArea(p, 6149, 6151, s.X, s.Width, dx);
+            SetArea(p, 6150, 6152, s.Y, s.Height, dy);
+            return dx;
         }
 
+        static void SetArea(IWiaProps p, int posId, int extentId, double start, double size, int dpi)
+        {
+            p.Set(posId, 0);
+            int max = p.Max(extentId), want = size > 0 ? (int)(size * dpi) : max;
+            if (max > 0) want = Math.Min(want, Math.Max(1, max - (int)(start * dpi)));
+            if (want > 0) p.Set(extentId, want);
+            if (start > 0)
+            {
+                p.Set(posId, (int)(start * dpi));
+                // Драйвер Canon MF3010 сам уменьшает размер при сдвиге начала, поэтому задаём его ещё раз.
+                if (want > 0) p.Set(extentId, want);
+            }
+        }
         /// <summary>Некоторые драйверы не пишут DPI в файл; без него PDF получил бы неверный размер листа.</summary>
         public static BitmapSource WithDpi(BitmapSource b, double dpi)
         {

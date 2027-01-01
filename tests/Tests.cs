@@ -39,6 +39,7 @@ namespace ScanTool
             Try("mdns", MdnsParse);
             Try("escl", Escl);
             Try("update", delegate { Update(dir); });
+            Try("drivers", Drivers);
             Try("window", delegate { Windows(dir); });
             Console.WriteLine("      Без драйвера: " + string.Join(", ", DriverCheck.DevicesWithoutDriver().ToArray()));
             Console.WriteLine(failed == 0 ? "ВСЕ ПРОВЕРКИ ПРОЙДЕНЫ" : "ОШИБОК: " + failed);
@@ -278,6 +279,35 @@ namespace ScanTool
             finally { Updater.ExePath = was; Updater.Api = api; Updater.DownloadPrefix = prefix; }
         }
 
+        class Fake : IScanBackend
+        {
+            public string Error; public bool Final; public int Calls;
+            public List<ScannerInfo> List() { return null; }
+            public void Scan(ScannerInfo i, ScanSettings s, Action<BitmapSource> onPage)
+            {
+                Calls++;
+                if (Error != null) throw new ScanException(Error) { Final = Final };
+                onPage(DemoBackend.Draw(50, 1));
+            }
+        }
+
+        static void Drivers()
+        {
+            var twain = new Fake { Error = "нет связи" };
+            var wia = new Fake();
+            Func<string, string, IScanBackend, ScannerInfo> make = (n, k, b) => new ScannerInfo { Id = k + n, Name = n, Kind = k, Backend = b };
+            var one = ScannerInfo.Merge(new List<ScannerInfo> { make("Canon MF3010", "WIA", wia), make("Canon MF3010", "TWAIN", twain), make("VueScan TWAIN", "TWAIN", twain) });
+            Check("драйвер: один сканер — одна строка", one.Count == 1 && one[0].Kind == "TWAIN" && one[0].Spare.Kind == "WIA");
+            int got = 0;
+            one[0].Scan(new ScanSettings(), b => got++);
+            Check("драйвер: при сбое берётся запасной", got == 1 && twain.Calls == 1 && wia.Calls == 1);
+            twain.Final = true;
+            try { one[0].Scan(new ScanSettings(), b => got++); Check("драйвер: открытая крышка", false); }
+            catch (ScanException e) { Check("драйвер: ошибка бумаги не повторяется", e.Message == "нет связи" && wia.Calls == 1); }
+            Check("драйвер: разные модели не сливаются", ScannerInfo.Merge(new List<ScannerInfo> { make("Canon MF3010", "WIA", wia), make("Canon LiDE 300", "TWAIN", twain) }).Count == 2);
+            Check("драйвер: два одинаковых сканера остаются", ScannerInfo.Merge(new List<ScannerInfo> { make("HP 100", "WIA", wia), make("HP 100", "WIA", wia), make("HP 100", "TWAIN", twain) }).Count == 3);
+        }
+
         static void Shot(Window w, string path)
         {
             int n = 0;
@@ -309,15 +339,32 @@ namespace ScanTool
                 if (demo)
                 {
                     ((System.Windows.Controls.ComboBox)m.Window.FindName("SourceBox")).SelectedIndex = 1;
-                    m.StartScan(false);
+                    DemoBackend.Delay = 12;
+                    m.StartScan(false, false);
+                    var picture = (System.Windows.Controls.Image)m.Window.FindName("Picture");
+                    DateTime begun = DateTime.UtcNow;
+                    Wait(() => (DateTime.UtcNow - begun).TotalMilliseconds > 500);
+                    Check("окно: скан виден до окончания", picture.Source is WriteableBitmap && list.Items.Count == 0);
+                    Shot(m.Window, Path.Combine(dir, "window-live.png"));
                     Wait(() => text.Text.StartsWith("Готово") || text.Text.StartsWith("Не "));
                     Check("окно: сканирование трёх страниц (" + text.Text + ")", list.Items.Count == 3);
                 }
                 Shot(m.Window, Path.Combine(dir, demo ? "window-pages.png" : "window-empty.png"));
                 if (demo)
                 {
-                    m.Go("Save");
-                    Shot(m.Window, Path.Combine(dir, "window-save.png"));
+                    foreach (ScanPage p in list.Items) p.Saved = true;
+                    m.StartScan(false, true);
+                    Wait(() => list.Items.Count == 6 && text.Text.StartsWith("Готово"));
+                    Check("окно: «Сканировать +» добавляет", list.Items.Count == 6);
+                    ((System.Windows.Controls.ComboBox)m.Window.FindName("SourceBox")).SelectedIndex = 0;
+                    m.StartScan(false, false);
+                    Wait(() => list.Items.Count == 1 && text.Text.StartsWith("Готово"));
+                    Check("окно: «Сканировать» начинает заново", list.Items.Count == 1);
+                    m.StartScan(true, false);
+                    Wait(() => text.Text.StartsWith("Предпросмотр готов"));
+                    Check("окно: предпросмотр не трогает страницы", list.Items.Count == 1 && text.Text == "Предпросмотр готов");
+                    ((System.Windows.Controls.Expander)m.Window.FindName("FileSection")).IsExpanded = true;
+                    Shot(m.Window, Path.Combine(dir, "window-preview.png"));
                 }
                 else
                 {

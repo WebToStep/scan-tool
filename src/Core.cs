@@ -16,33 +16,88 @@ namespace ScanTool
         public string Name;
         public string Kind; // WIA, TWAIN, Сеть, Демо
         public IScanBackend Backend;
-        public string Title { get { return Name; } }
-        public string Subtitle
+        /// <summary>Что есть у сканера: 1 — стекло, 2 — автоподатчик, 4 — две стороны; 0 — неизвестно.</summary>
+        public int Sources;
+        /// <summary>Другой драйвер этого же сканера: пробуем его, если основной не сработал.</summary>
+        public ScannerInfo Spare;
+        public override string ToString() { return Name; }
+
+        public void Scan(ScanSettings s, Action<BitmapSource> onPage)
         {
-            get
+            int pages = 0;
+            try { Backend.Scan(this, s, delegate(BitmapSource b) { pages++; onPage(b); }); }
+            catch (ScanException e)
             {
-                return Kind == "WIA" ? "WIA  ·  драйвер Windows" : Kind == "TWAIN" ? "TWAIN  ·  драйвер производителя"
-                    : Kind == "Сеть" ? "Сеть  ·  " + Id : Kind;
+                if (Spare == null || pages > 0 || e.Final || s.Cancelled) throw;
+                try { Spare.Scan(s, onPage); }
+                catch (ScanException second) { if (second.Final) throw; throw new ScanException(e.Message, second); }
             }
         }
-        public override string ToString() { return Name + "  ·  " + Kind; }
-    }
 
+        static string Plain(string name)
+        {
+            var b = new StringBuilder();
+            foreach (char c in name.ToLowerInvariant()) if (char.IsLetterOrDigit(c)) b.Append(c);
+            return b.ToString();
+        }
+
+        /// <summary>«Canon MF3010» и «Canon MF3010 Series» — одно устройство: совпало название или номер модели.</summary>
+        public static bool SameDevice(string a, string b)
+        {
+            string x = Plain(a), y = Plain(b);
+            if (x.Length == 0 || y.Length == 0) return false;
+            if (x.Contains(y) || y.Contains(x)) return true;
+            foreach (string word in a.Split(' ', '-', '_', '(', ')', '/'))
+            {
+                string w = Plain(word);
+                if (w.Length < 4 || w.IndexOfAny("0123456789".ToCharArray()) < 0) continue;
+                foreach (string other in b.Split(' ', '-', '_', '(', ')', '/')) if (Plain(other) == w) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Оставляет по одной строке на сканер. Основным берётся TWAIN: он отдаёт скан по ходу движения каретки,
+        /// а WIA-драйверы часто только целиком в конце. Остальные драйверы становятся запасными.
+        /// </summary>
+        public static List<ScannerInfo> Merge(List<ScannerInfo> all)
+        {
+            var result = new List<ScannerInfo>();
+            foreach (string kind in new[] { "TWAIN", "WIA", "Сеть", "" })
+                foreach (var s in all)
+                {
+                    bool known = s.Kind == "TWAIN" || s.Kind == "WIA" || s.Kind == "Сеть";
+                    if (s.Kind != kind && (known || kind != "")) continue;
+                    // VueScan ставит свой TWAIN-источник; это программа, а не сканер.
+                    if (s.Kind == "TWAIN" && s.Name.StartsWith("VueScan", StringComparison.OrdinalIgnoreCase)) continue;
+                    var same = result.FindAll(r => r.Kind != s.Kind && SameDevice(r.Name, s.Name));
+                    int twins = all.FindAll(o => o.Kind == s.Kind && SameDevice(o.Name, s.Name)).Count;
+                    if (same.Count != 1 || twins != 1) { result.Add(s); continue; } // два одинаковых сканера не путаем
+                    var last = same[0];
+                    if (last.Sources == 0) last.Sources = s.Sources;
+                    while (last.Spare != null) last = last.Spare;
+                    last.Spare = s;
+                }
+            return result;
+        }
+    }
     public class ScanSettings
     {
         public int Dpi = 300;
         public ColorMode Mode = ColorMode.Color;
         public PaperSource Source = PaperSource.Flatbed;
-        public bool ShowDriverUi;
         // Область в дюймах; Width == 0 означает всю доступную площадь.
         public double X, Y, Width, Height;
-        public IntPtr Owner;
+        /// <summary>Сюда сканер отдаёт строки по мере сканирования.</summary>
+        public readonly LiveImage Live = new LiveImage();
         public volatile bool Cancelled;
     }
 
     /// <summary>Понятная пользователю ошибка сканирования.</summary>
     public class ScanException : Exception
     {
+        /// <summary>Дело в самом сканере (бумага, крышка), другой драйвер не поможет.</summary>
+        public bool Final;
         public ScanException(string message) : base(message) { }
         public ScanException(string message, Exception inner) : base(message, inner) { }
     }
