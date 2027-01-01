@@ -1,0 +1,9 @@
+# The executable is published on the Releases page, not committed.
+/dist/
+
+# Drawn by build.ps1
+/src/app.ico
+
+*.log
+.claude/
+Thumbs.db

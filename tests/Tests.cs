@@ -1,0 +1,333 @@
+﻿using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace ScanTool
+{
+    static class Tests
+    {
+        static int failed;
+        static void Check(string name, bool ok) { Console.WriteLine((ok ? "ok    " : "FAIL  ") + name); if (!ok) failed++; }
+        static void Try(string name, Action a)
+        {
+            try { a(); }
+            catch (Exception e) { Check(name + ": " + e, false); }
+        }
+
+        [STAThread]
+        static int Main(string[] args)
+        {
+            Console.OutputEncoding = Encoding.UTF8;
+            string dir = args[0];
+            if (Directory.Exists(dir)) throw new InvalidOperationException("Нужна новая папка: " + dir);
+            Directory.CreateDirectory(dir);
+            Try("naming", delegate { Names(dir); });
+            Try("image", Image);
+            Try("save", delegate { Save(dir); });
+            Try("dib", Dib);
+            Try("wia", Wia);
+            Try("twain", delegate { Console.WriteLine("      TWAIN: " + string.Join(", ", new TwainBackend().List().Select(s => s.Name).ToArray())); Check("TWAIN: список получен", true); });
+            Try("mdns", MdnsParse);
+            Try("escl", Escl);
+            Try("update", delegate { Update(dir); });
+            Try("window", delegate { Windows(dir); });
+            Console.WriteLine("      Без драйвера: " + string.Join(", ", DriverCheck.DevicesWithoutDriver().ToArray()));
+            Console.WriteLine(failed == 0 ? "ВСЕ ПРОВЕРКИ ПРОЙДЕНЫ" : "ОШИБОК: " + failed);
+            return failed == 0 ? 0 : 1;
+        }
+
+        static void Names(string dir)
+        {
+            var t = new DateTime(2027, 1, 2, 3, 4, 5);
+            Check("имя: подстановки", Naming.Expand("Скан {дата} {время} {номер} {сканер}", t, "HP", 7) == "Скан 2027-01-02 03-04-05 007 HP");
+            Check("имя: запрещённые символы", Naming.Expand("a/b:c*", t, "", 1) == "a_b_c_");
+            Check("имя: пустое", Naming.Expand("  ", t, "", 1) == "Скан");
+            File.WriteAllText(Path.Combine(dir, "x 001.pdf"), "");
+            File.WriteAllText(Path.Combine(dir, "y.pdf"), "");
+            Check("имя: следующий номер", Naming.FreePath(dir, "x {номер}", ".pdf", t, "").EndsWith("x 002.pdf"));
+            Check("имя: без перезаписи", Naming.FreePath(dir, "y", ".pdf", t, "").EndsWith("y (2).pdf"));
+        }
+
+        static void Image()
+        {
+            var r = new Raw(4, 2, 100);
+            r.D[0] = 200; // левый верхний пиксель
+            Raw c = r.Rotate90(true), l = r.Rotate90(false);
+            Check("поворот вправо", c.W == 2 && c.H == 4 && c.D[3] == 200);
+            Check("поворот влево", l.D[(3 * 2) * 3] == 200);
+            Check("отражение", r.Mirror().D[9] == 200);
+            Raw doc = Raw.From(DemoBackend.Draw(100, 1));
+            double a = doc.FindSkew();
+            Console.WriteLine("      наклон демо-страницы: " + a.ToString("0.00"));
+            Check("наклон найден (2°)", Math.Abs(a - 2) < 0.25);
+            Check("наклон исправлен", Math.Abs(doc.Deskew(a).FindSkew()) < 0.25);
+            Raw k = doc.AutoCrop();
+            Check("поля убраны", k.W < doc.W && k.H < doc.H && k.W > doc.W / 2);
+            var blank = new Raw(200, 200, 100);
+            for (int i = 0; i < blank.D.Length; i++) blank.D[i] = 250;
+            Check("пустой лист не обрезается", ReferenceEquals(blank.AutoCrop(), blank));
+            new Adjust { Mode = ColorMode.BlackWhite }.Apply(blank);
+            Check("пустой лист остаётся белым", blank.D.All(b => b == 255));
+            new Adjust { Mode = ColorMode.BlackWhite }.Apply(doc);
+            Check("ч/б: только 0 и 255", doc.D.All(b => b == 0 || b == 255) && doc.D.Contains((byte)0));
+        }
+
+        static void Save(string dir)
+        {
+            var list = new List<ScanPage>();
+            foreach (ColorMode m in new[] { ColorMode.Color, ColorMode.Gray, ColorMode.BlackWhite })
+                list.Add(ScanPage.Create(DemoBackend.Draw(150, list.Count + 1), dir, new Adjust { Mode = m }));
+            foreach (string f in new[] { "PDF", "TIFF", "JPG", "PNG", "BMP" })
+            {
+                var saved = MainWindow.SavePages(list, Path.Combine(dir, "out"), "doc {номер}", f, false, 85, "");
+                Check(f + ": число файлов", saved.Count == (f == "PDF" || f == "TIFF" ? 1 : 3));
+                if (f == "PDF") continue;
+                using (var s = File.OpenRead(saved[0]))
+                {
+                    var d = BitmapDecoder.Create(s, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                    Check(f + ": читается, DPI " + d.Frames[0].DpiX.ToString("0.#"), d.Frames[0].PixelWidth == 1240 && Math.Abs(d.Frames[0].DpiX - 150) < 1
+                        && d.Frames.Count == (f == "TIFF" ? 3 : 1));
+                }
+            }
+            Check("PDF отдельно", MainWindow.SavePages(list, Path.Combine(dir, "sep"), "doc", "PDF", true, 85, "").Count == 3);
+            Check("нет .tmp", Directory.GetFiles(dir, "*.tmp", SearchOption.AllDirectories).Length == 0);
+        }
+
+        static void Dib()
+        {
+            byte[] bmp;
+            using (var m = new MemoryStream()) { Files.Encode(new BmpBitmapEncoder(), Raw.From(DemoBackend.Draw(100, 1)).ToBitmap(), m); bmp = m.ToArray(); }
+            IntPtr p = Marshal.AllocHGlobal(bmp.Length);
+            Marshal.Copy(bmp, 14, p, bmp.Length - 14);
+            BitmapSource b = TwainBackend.FromDibPointer(p, 100);
+            Marshal.FreeHGlobal(p);
+            Check("TWAIN: изображение из DIB", b.PixelWidth == 827 && Math.Abs(b.DpiX - 100) < 1);
+            var area = (CroppedBitmap)TwainBackend.Crop(b, new ScanSettings { X = 1, Y = 2, Width = 4, Height = 3 });
+            Check("TWAIN: вырезание области", area.SourceRect.X == 100 && area.SourceRect.Y == 200 && area.PixelWidth == 400 && area.PixelHeight == 300);
+            Check("TWAIN: область не выходит за лист", TwainBackend.Crop(b, new ScanSettings { X = 8, Y = 1, Width = 4, Height = 3 }).PixelWidth == 27);
+        }
+
+        static void Wia()
+        {
+            Console.WriteLine("      WIA: сканеров " + new WiaBackend().List().Count);
+            // Свойства фильтра используют тот же COM-интерфейс, что и свойства сканера.
+            dynamic process = Activator.CreateInstance(Type.GetTypeFromProgID("WIA.ImageProcess"));
+            object scale = null;
+            foreach (dynamic i in process.FilterInfos) if ((string)i.Name == "Scale") scale = i.FilterID;
+            process.Filters.Add((string)scale);
+            object filter = null;
+            foreach (object f in process.Filters) filter = f;
+            Check("WIA: запись свойства", WiaBackend.SetValue(filter, "MaximumWidth", 123) && Convert.ToInt32(WiaBackend.GetValue(filter, "MaximumWidth")) == 123);
+            Check("WIA: неизвестное свойство", !WiaBackend.SetValue(filter, 6147, 300));
+        }
+
+        static void MdnsParse()
+        {
+            var b = new List<byte> { 0, 0, 0x84, 0, 0, 0, 0, 2, 0, 0, 0, 0 };
+            Action<string> str = s => { var x = Encoding.UTF8.GetBytes(s); b.Add((byte)x.Length); b.AddRange(x); };
+            str("Мой МФУ"); str("_uscan"); str("_tcp"); str("local"); b.Add(0);
+            b.AddRange(new byte[] { 0, 33, 0, 1, 0, 0, 0, 9, 0, 8, 0, 0, 0, 0, 0x1F, 0x90, 0xC0, 12 });
+            b.AddRange(new byte[] { 0xC0, 12, 0, 16, 0, 1, 0, 0, 0, 9, 0, 17 });
+            str("rs=eSCL"); str("ty=HP 100");
+            b[b.Count - 19] = (byte)18;
+            var m = new Mdns();
+            m.Add(b.ToArray(), IPAddress.Parse("10.0.0.5"));
+            m.Add(new byte[] { 1, 2, 3 }, IPAddress.Loopback);
+            var r = m.Scanners();
+            Check("mDNS: адрес и имя", r.Count == 1 && r.First().Key == "http://10.0.0.5:8080/eSCL/" && r.First().Value == "HP 100");
+            Check("адрес по IP", EsclBackend.NormalizeAddress("192.168.1.20") == "http://192.168.1.20/eSCL/" && EsclBackend.NormalizeAddress("ftp://x") == null);
+        }
+
+        static void Escl()
+        {
+            const string root = "http://localhost:18765/";
+            byte[] jpeg = Files.Jpeg(DemoBackend.Draw(200, 1), 80);
+            string job = "";
+            int served = 0;
+            using (var l = new HttpListener())
+            {
+                l.Prefixes.Add(root);
+                l.Start();
+                var t = new Thread(delegate()
+                {
+                    try
+                    {
+                        while (true)
+                        {
+                            var c = l.GetContext();
+                            string path = c.Request.Url.AbsolutePath;
+                            byte[] body = new byte[0];
+                            if (path.EndsWith("ScannerCapabilities"))
+                                body = Encoding.UTF8.GetBytes("<s:ScannerCapabilities xmlns:s='a' xmlns:p='b'><p:Version>2.63</p:Version><p:MakeAndModel>Test MFP</p:MakeAndModel>"
+                                    + "<s:Adf><s:AdfSimplexInputCaps><s:MaxWidth>2550</s:MaxWidth><s:MaxHeight>3508</s:MaxHeight><s:XResolution>200</s:XResolution><s:XResolution>600</s:XResolution></s:AdfSimplexInputCaps></s:Adf></s:ScannerCapabilities>");
+                            else if (c.Request.HttpMethod == "POST")
+                            {
+                                job = new StreamReader(c.Request.InputStream).ReadToEnd();
+                                c.Response.StatusCode = 201;
+                                c.Response.Headers["Location"] = "http://evil.example/eSCL/ScanJobs/1";
+                            }
+                            else if (path.EndsWith("NextDocument"))
+                            {
+                                served++;
+                                if (served == 1) c.Response.StatusCode = 503;
+                                else if (served <= 3) body = jpeg;
+                                else c.Response.StatusCode = 404;
+                            }
+                            c.Response.OutputStream.Write(body, 0, body.Length);
+                            c.Response.Close();
+                        }
+                    }
+                    catch (HttpListenerException) { }
+                    catch (ObjectDisposedException) { }
+                });
+                t.IsBackground = true;
+                t.Start();
+                string url = root + "eSCL/";
+                Check("eSCL: модель", EsclBackend.Model(url) == "Test MFP");
+                var got = new List<BitmapSource>();
+                var info = new ScannerInfo { Id = url };
+                new EsclBackend().Scan(info, new ScanSettings { Dpi = 300, Source = PaperSource.Feeder, Width = 8.27, Height = 11.69 }, got.Add);
+                Check("eSCL: две страницы", got.Count == 2 && got[0].PixelWidth == 1654);
+                Check("eSCL: ближайшее разрешение", job.Contains("<scan:XResolution>200<") && job.Contains(">Feeder<"));
+                try { new EsclBackend().Scan(info, new ScanSettings(), got.Add); Check("eSCL: нет стекла", false); }
+                catch (ScanException) { Check("eSCL: нет стекла", true); }
+            }
+        }
+
+        static void Wait(Func<bool> ready)
+        {
+            DateTime end = DateTime.UtcNow.AddSeconds(20);
+            while (!ready() && DateTime.UtcNow < end)
+            {
+                var f = new DispatcherFrame();
+                Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate { f.Continue = false; }));
+                Dispatcher.PushFrame(f);
+                Thread.Sleep(20);
+            }
+        }
+
+        static void Update(string dir)
+        {
+            const string root = "http://localhost:18766/";
+            byte[] program = Encoding.ASCII.GetBytes("MZ" + new string('x', 200000));
+            string good, tag = "v9.0.0", url = root + "dl/ScanTool.exe", digest;
+            using (var sha = System.Security.Cryptography.SHA256.Create()) good = BitConverter.ToString(sha.ComputeHash(program)).Replace("-", "").ToLowerInvariant();
+            digest = good;
+            string exe = Path.Combine(dir, "update.exe"), was = Updater.ExePath, api = Updater.Api, prefix = Updater.DownloadPrefix;
+            File.WriteAllText(exe, "прежняя");
+            Updater.ExePath = exe;
+            Updater.Api = root + "latest";
+            Updater.DownloadPrefix = root + "dl/";
+            try
+            {
+                using (var l = new HttpListener())
+                {
+                    l.Prefixes.Add(root);
+                    l.Start();
+                    var t = new Thread(delegate()
+                    {
+                        try
+                        {
+                            while (true)
+                            {
+                                var c = l.GetContext();
+                                byte[] body = c.Request.Url.AbsolutePath == "/latest" ? Encoding.UTF8.GetBytes("{\"tag_name\":\"" + tag
+                                    + "\",\"assets\":[{\"name\":\"ScanTool.exe\",\"size\":" + program.Length + ",\"digest\":\"sha256:" + digest
+                                    + "\",\"browser_download_url\":\"" + url + "\"}]}") : program;
+                                c.Response.OutputStream.Write(body, 0, body.Length);
+                                c.Response.Close();
+                            }
+                        }
+                        catch (HttpListenerException) { }
+                        catch (ObjectDisposedException) { }
+                    });
+                    t.IsBackground = true;
+                    t.Start();
+
+                    tag = "v" + Program.Version;
+                    Check("обновление: та же версия не предлагается", Updater.Check() == null);
+                    tag = "v9.0.0";
+                    UpdateInfo u = Updater.Check();
+                    Check("обновление: новая версия найдена", u != null && u.Version == new Version(9, 0, 0));
+                    u.Sha256 = new string('0', 64);
+                    bool refused = false;
+                    try { Updater.Apply(u, null); } catch (IOException) { refused = true; }
+                    Check("обновление: подменённый файл отвергнут", refused && File.ReadAllText(exe) == "прежняя" && !File.Exists(exe + ".new") && !File.Exists(exe + ".old"));
+                    url = root + "other/ScanTool.exe";
+                    refused = false;
+                    try { Updater.Check(); } catch (IOException) { refused = true; }
+                    Check("обновление: чужой адрес отвергнут", refused);
+                    url = root + "dl/ScanTool.exe";
+                    int last = 0;
+                    Updater.Apply(Updater.Check(), p => last = p);
+                    Check("обновление: файл заменён", last == 100 && File.ReadAllBytes(exe).SequenceEqual(program) && File.ReadAllText(exe + ".old") == "прежняя");
+                    Updater.CleanupOld();
+                    Wait(() => !File.Exists(exe + ".old"));
+                    Check("обновление: старый файл убран", !File.Exists(exe + ".old"));
+                }
+            }
+            finally { Updater.ExePath = was; Updater.Api = api; Updater.DownloadPrefix = prefix; }
+        }
+
+        static void Shot(Window w, string path)
+        {
+            int n = 0;
+            Wait(() => ++n > 15);
+            var root = (FrameworkElement)w.Content;
+            var v = new DrawingVisual();
+            using (var d = v.RenderOpen())
+            {
+                d.DrawRectangle(w.Background, null, new Rect(0, 0, root.ActualWidth, root.ActualHeight));
+                d.DrawRectangle(new VisualBrush(root), null, new Rect(0, 0, root.ActualWidth, root.ActualHeight));
+            }
+            var b = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+            b.Render(v);
+            using (var s = File.Create(path)) Files.Encode(new PngBitmapEncoder(), b, s);
+        }
+
+        static void Windows(string dir)
+        {
+            foreach (bool demo in new[] { false, true })
+            {
+                var m = new MainWindow(new Config(Path.Combine(dir, "settings-" + demo + ".txt")), dir, demo);
+                m.Window.ShowActivated = false;
+                m.Window.Show();
+                var text = (System.Windows.Controls.TextBlock)m.Window.FindName("StatusText");
+                var list = (System.Windows.Controls.ListBox)m.Window.FindName("PagesBox");
+                m.Refresh();
+                Wait(() => text.Text != "Ищу сканеры…");
+                Console.WriteLine("      статус: " + text.Text);
+                if (demo)
+                {
+                    ((System.Windows.Controls.ComboBox)m.Window.FindName("SourceBox")).SelectedIndex = 1;
+                    m.StartScan(false);
+                    Wait(() => text.Text.StartsWith("Готово") || text.Text.StartsWith("Не "));
+                    Check("окно: сканирование трёх страниц (" + text.Text + ")", list.Items.Count == 3);
+                }
+                Shot(m.Window, Path.Combine(dir, demo ? "window-pages.png" : "window-empty.png"));
+                if (demo)
+                {
+                    m.Go("Save");
+                    Shot(m.Window, Path.Combine(dir, "window-save.png"));
+                }
+                else
+                {
+                    Check("окно: версия в меню", ((System.Windows.Controls.TextBlock)m.Window.FindName("VersionText")).Text == "v" + Program.Version);
+                    m.ShowUpdate(new UpdateInfo { Version = new Version(9, 9, 9) });
+                    Shot(m.Window, Path.Combine(dir, "window-update.png"));
+                }
+                foreach (ScanPage p in list.Items) p.Saved = true;
+                m.Window.Close();
+            }
+        }
+    }
+}
