@@ -25,7 +25,7 @@ namespace ScanTool
         static object Manager()
         {
             Type t = Type.GetTypeFromProgID("WIA.DeviceManager");
-            if (t == null) throw new ScanException("В Windows отсутствует компонент WIA.");
+            if (t == null) throw new ScanException(L.T("В Windows отсутствует компонент WIA."));
             return Activator.CreateInstance(t);
         }
 
@@ -94,7 +94,7 @@ namespace ScanTool
         static object First(object collection)
         {
             foreach (object o in (dynamic)collection) return o;
-            throw new ScanException("Сканер не сообщил ни об одном источнике изображения.");
+            throw new ScanException(L.T("Сканер не сообщил ни об одном источнике изображения."));
         }
 
         public void Scan(ScannerInfo scanner, ScanSettings s, Action<BitmapSource> onPage)
@@ -113,14 +113,14 @@ namespace ScanTool
             dynamic device = null;
             foreach (dynamic info in ((dynamic)Manager()).DeviceInfos)
                 if ((string)info.DeviceID == scanner.Id) { device = info.Connect(); break; }
-            if (device == null) throw new ScanException("Сканер отключён. Проверьте кабель и питание, затем обновите список.");
+            if (device == null) throw new ScanException(L.T("Сканер отключён. Проверьте кабель и питание, затем обновите список."));
 
             bool feeder = s.Source != PaperSource.Flatbed;
             bool selected = SetValue((object)device, 3088, s.Source == PaperSource.FeederDuplex ? 5 : feeder ? 1 : 2);
             if (feeder && !selected)
                 throw new ScanException(s.Source == PaperSource.FeederDuplex
-                    ? "Этот сканер не поддерживает двустороннюю подачу."
-                    : "У этого сканера нет автоподатчика. Выберите «Стекло».");
+                    ? L.T("Этот сканер не поддерживает двустороннюю подачу.")
+                    : L.T("У этого сканера нет автоподатчика. Выберите «Стекло»."));
             if (feeder) SetValue((object)device, 3096, 1);
 
             object item = First((object)device.Items);
@@ -188,19 +188,19 @@ namespace ScanTool
         {
             switch (unchecked((uint)code))
             {
-                case 0x80210002: return "Замятие бумаги. Извлеките лист и повторите.";
-                case 0x80210003: return "В автоподатчике нет бумаги.";
-                case 0x80210004: return "Проблема с подачей бумаги. Поправьте листы и повторите.";
-                case 0x80210005: return "Сканер не в сети. Проверьте питание и кабель.";
-                case 0x80210006: return "Сканер занят другой программой или печатью. Подождите и повторите.";
-                case 0x80210007: return "Сканер прогревается. Повторите через минуту.";
-                case 0x80210008: return "Сканер требует внимания. Проверьте его панель.";
-                case 0x8021000A: return "Потеряна связь со сканером. Переподключите кабель.";
-                case 0x8021000D: return "Сканер заблокирован. Снимите транспортный фиксатор.";
-                case 0x80210015: return "Сканер не найден. Проверьте подключение и драйвер.";
-                case 0x80210016: return "Открыта крышка сканера.";
-                case 0x80210064: return "Сканирование отменено.";
-                default: return "Драйвер сканера вернул ошибку 0x" + code.ToString("X8") + ".";
+                case 0x80210002: return L.T("Замятие бумаги. Извлеките лист и повторите.");
+                case 0x80210003: return L.T("В автоподатчике нет бумаги.");
+                case 0x80210004: return L.T("Проблема с подачей бумаги. Поправьте листы и повторите.");
+                case 0x80210005: return L.T("Сканер не в сети. Проверьте питание и кабель.");
+                case 0x80210006: return L.T("Сканер занят другой программой или печатью. Подождите и повторите.");
+                case 0x80210007: return L.T("Сканер прогревается. Повторите через минуту.");
+                case 0x80210008: return L.T("Сканер требует внимания. Проверьте его панель.");
+                case 0x8021000A: return L.T("Потеряна связь со сканером. Переподключите кабель.");
+                case 0x8021000D: return L.T("Сканер заблокирован. Снимите транспортный фиксатор.");
+                case 0x80210015: return L.T("Сканер не найден. Проверьте подключение и драйвер.");
+                case 0x80210016: return L.T("Открыта крышка сканера.");
+                case 0x80210064: return L.T("Сканирование отменено.");
+                default: return L.T("Драйвер сканера вернул ошибку 0x") + code.ToString("X8") + ".";
             }
         }
     }

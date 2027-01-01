@@ -90,14 +90,14 @@ namespace ScanTool
             catch (WebException e)
             {
                 var r = e.Response as HttpWebResponse;
-                if (r == null) throw new ScanException("Сканер не отвечает по сети. Проверьте, что он включён и подключён к той же сети.", e);
+                if (r == null) throw new ScanException(L.T("Сканер не отвечает по сети. Проверьте, что он включён и подключён к той же сети."), e);
                 int code = (int)r.StatusCode;
-                throw new ScanException(code == 503 ? "Сканер занят. Подождите и повторите."
-                    : code == 401 || code == 403 ? "Сканер требует вход. Отключите защиту сканирования в его веб-панели."
-                    : code == 409 ? "Сканер отклонил параметры. Проверьте бумагу и выберите другое разрешение."
-                    : "Сканер вернул ошибку HTTP " + code + ".", e);
+                throw new ScanException(code == 503 ? L.T("Сканер занят. Подождите и повторите.")
+                    : code == 401 || code == 403 ? L.T("Сканер требует вход. Отключите защиту сканирования в его веб-панели.")
+                    : code == 409 ? L.T("Сканер отклонил параметры. Проверьте бумагу и выберите другое разрешение.")
+                    : L.T("Сканер вернул ошибку HTTP ") + code + ".", e);
             }
-            catch (System.Xml.XmlException e) { throw new ScanException("По этому адресу отвечает не сканер eSCL.", e); }
+            catch (System.Xml.XmlException e) { throw new ScanException(L.T("По этому адресу отвечает не сканер eSCL."), e); }
         }
 
         static void ScanCore(string url, ScanSettings s, Action<BitmapSource> onPage)
@@ -107,7 +107,7 @@ namespace ScanTool
             string wanted = !feeder ? "PlatenInputCaps" : s.Source == PaperSource.FeederDuplex ? "AdfDuplexInputCaps" : "AdfSimplexInputCaps";
             XElement input = caps.Descendants().FirstOrDefault(e => e.Name.LocalName == wanted);
             if (input == null)
-                throw new ScanException(feeder ? "Сканер не поддерживает такую подачу бумаги. Выберите «Стекло»." : "У сканера нет стекла. Выберите автоподатчик.");
+                throw new ScanException(feeder ? L.T("Сканер не поддерживает такую подачу бумаги. Выберите «Стекло».") : L.T("У сканера нет стекла. Выберите автоподатчик."));
 
             var list = input.Descendants().Where(e => e.Name.LocalName == "XResolution")
                 .Select(e => { int v; return int.TryParse(e.Value, out v) ? v : 0; }).Where(v => v > 0).ToList();
@@ -138,7 +138,7 @@ namespace ScanTool
             using (var o = post.GetRequestStream()) o.Write(bytes, 0, bytes.Length);
             string location;
             using (var a = (HttpWebResponse)post.GetResponse()) location = a.Headers["Location"];
-            if (string.IsNullOrEmpty(location)) throw new ScanException("Сканер не создал задание.");
+            if (string.IsNullOrEmpty(location)) throw new ScanException(L.T("Сканер не создал задание."));
             // Хост берём свой: задание не должно увести запросы на чужой адрес.
             var root = new Uri(url);
             string job = new Uri(root, new Uri(root, location).AbsolutePath).ToString().TrimEnd('/');
@@ -168,7 +168,7 @@ namespace ScanTool
                         int code = r == null ? 0 : (int)r.StatusCode;
                         if (code == 503 && ++wait < 60) { Thread.Sleep(1000); continue; }
                         if ((code == 404 || code == 410) && pages > 0) { finished = true; return; }
-                        if (code == 404 || code == 410) throw new ScanException("Сканер не отдал ни одной страницы. Проверьте бумагу.", e);
+                        if (code == 404 || code == 410) throw new ScanException(L.T("Сканер не отдал ни одной страницы. Проверьте бумагу."), e);
                         throw;
                     }
                 }

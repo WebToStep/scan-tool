@@ -79,7 +79,7 @@ namespace ScanTool
             }
             if (u.Url == null || !u.Url.StartsWith(DownloadPrefix, StringComparison.Ordinal)
                 || string.IsNullOrEmpty(u.Sha256) || u.Sha256.Length != 64 || u.Size <= 0 || u.Size > MaxSize)
-                throw new IOException("В релизе нет файла программы, который можно проверить.");
+                throw new IOException(L.T("В релизе нет файла программы, который можно проверить."));
             u.Sha256 = u.Sha256.ToLowerInvariant();
             return u;
         }
@@ -94,7 +94,7 @@ namespace ScanTool
         public static void Apply(UpdateInfo u, Action<int> percent)
         {
             string exe = ExePath, fresh = exe + ".new", old = exe + ".old";
-            const string Damaged = "Скачанный файл не прошёл проверку и был удалён.";
+            string Damaged = L.T("Скачанный файл не прошёл проверку и был удалён.");
             try
             {
                 string hash;

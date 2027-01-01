@@ -73,9 +73,9 @@ namespace ScanTool
         /// <summary>Строки текста на изображении. Вызывать не из потока окна: работа занимает секунды.</summary>
         public static List<OcrLine> Read(BitmapSource image)
         {
-            if (!Available) throw new ScanException("Распознавание текста доступно в Windows 10 и 11 с установленным языком распознавания.");
+            if (!Available) throw new ScanException(L.T("Распознавание текста доступно в Windows 10 и 11 с установленным языком распознавания."));
             try { return ReadCore(image); }
-            catch (COMException e) { throw new ScanException("Не удалось распознать текст: " + e.Message, e); }
+            catch (COMException e) { throw new ScanException(L.T("Не удалось распознать текст: ") + e.Message, e); }
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

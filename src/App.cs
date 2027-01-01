@@ -18,7 +18,7 @@ using System.Windows.Threading;
 
 [assembly: AssemblyTitle("Scan Tool")]
 [assembly: AssemblyProduct("Scan Tool")]
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.5")]
 
 namespace ScanTool
@@ -136,7 +136,10 @@ namespace ScanTool
         static readonly string[] Formats = { "PDF", "JPG", "PNG", "TIFF", "BMP" };
         static readonly string[] PaperNames = { "Вся область", "A4", "A5", "Letter", "Legal", "Фото 10×15 см" };
         static readonly double[,] PaperSizes = { { 0, 0 }, { 8.27, 11.69 }, { 5.83, 8.27 }, { 8.5, 11 }, { 8.5, 14 }, { 3.94, 5.91 } };
-        static readonly int[] Dpis = { 100, 150, 200, 300, 400, 600 };
+        static readonly int[] Dpis = { 75, 100, 150, 200, 300, 400, 600 };
+        static readonly string[] SourceNames = { "Стекло", "Автоподатчик", "Автоподатчик, две стороны" };
+        static readonly string[] ModeNames = { "Цветной", "Серый", "Чёрно-белый" };
+        static readonly string[] PageModeNames = { "Цветная", "Оттенки серого", "Чёрно-белая" };
 
         public readonly Window Window;
         readonly Config config;
@@ -186,17 +189,28 @@ namespace ScanTool
             else { backends.Add(new WiaBackend()); backends.Add(new TwainBackend()); backends.Add(escl); }
 
             loading = true;
-            Fill("SourceBox", new[] { "Стекло", "Автоподатчик", "Автоподатчик, две стороны" }, config.GetInt("source", 0));
-            Fill("ModeBox", new[] { "Цветной", "Серый", "Чёрно-белый" }, config.GetInt("mode", 0));
-            Fill("PageModeBox", new[] { "Цветная", "Оттенки серого", "Чёрно-белая" }, 0);
-            Fill("DpiBox", Dpis.Select(d => d + " dpi").ToArray(), config.GetInt("dpi", 3));
+            L.Code = config.Get("lang", System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "kk" ? "kk" : "ru") == "kk" ? "kk" : "ru";
+            Collect(Window);
+            Translate();
+            // До версии 1.4 список разрешений начинался со 100 dpi: сохранённые номера сдвигаются на один.
+            bool oldDpi = config.Get("dpilist", "") == "" && config.Get("dpi", "") != "";
+            Fill("SourceBox", SourceNames, config.GetInt("source", 0));
+            Fill("ModeBox", ModeNames, config.GetInt("mode", 0));
+            Fill("PageModeBox", PageModeNames, 0);
+            Fill("DpiBox", Dpis.Select(d => d + " dpi").ToArray(), config.GetInt("dpi", 4) + (oldDpi ? 1 : 0));
             Fill("PaperBox", PaperNames, config.GetInt("paper", 1));
             Fill("FormatBox", Formats, config.GetInt("format", 0));
             F<Slider>("QualitySlider").Value = config.GetInt("quality", 85);
             F<CheckBox>("SeparateBox").IsChecked = config.Get("separate", "0") == "1";
             F<CheckBox>("AutoSaveBox").IsChecked = config.Get("autosave", "0") == "1";
             foreach (var p in Flags) F<CheckBox>(p.Value).IsChecked = config.Get(p.Key, "0") == "1";
-            foreach (string p in config.Get("profiles", "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)) profiles.Add(p);
+            foreach (string p in config.Get("profiles", "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string[] v = p.Split('|');
+                int n;
+                if (oldDpi && v.Length > 1 && int.TryParse(v[1], out n)) v[1] = (n + 1).ToString();
+                profiles.Add(string.Join("|", v));
+            }
             F<TextBox>("NameBox").Text = config.Get("name", "Скан {дата} {номер}");
             F<TextBox>("FolderBox").Text = config.Get("folder",
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Сканы"));
@@ -218,7 +232,7 @@ namespace ScanTool
             On("PreviewButton", delegate { StartScan(true, false); });
             On("ScanButton", delegate { if (MayReplace()) StartScan(false, false); });
             On("ScanMoreButton", delegate { StartScan(false, true); });
-            On("CancelButton", delegate { if (active != null) active.Cancelled = true; F<UIElement>("CancelButton").IsEnabled = false; task = "Останавливаю…"; });
+            On("CancelButton", delegate { if (active != null) active.Cancelled = true; F<UIElement>("CancelButton").IsEnabled = false; task = L.T("Останавливаю…"); });
             On("LeftButton", delegate { Edit(r => r.Rotate90(false)); });
             On("RightButton", delegate { Edit(r => r.Rotate90(true)); });
             On("MirrorButton", delegate { Edit(r => r.Mirror()); });
@@ -235,6 +249,7 @@ namespace ScanTool
             On("DeleteButton", DeletePage);
             On("ImportButton", Import);
             On("ApplyAllButton", ApplyToAll);
+            On("LangButton", SwitchLanguage);
             On("TextButton", CopyText);
             On("SendButton", delegate { Save(pages.ToList(), Send); });
             F<UIElement>("TextButton").Visibility = Ocr.Available ? Visibility.Visible : Visibility.Collapsed;
@@ -284,8 +299,60 @@ namespace ScanTool
         void Fill(string name, string[] items, int selected)
         {
             var b = F<ComboBox>(name);
-            b.ItemsSource = items;
+            b.ItemsSource = items.Select(L.T).ToArray();
             b.SelectedIndex = Math.Max(0, Math.Min(items.Length - 1, selected));
+        }
+
+        // ---------- язык ----------
+
+        readonly List<Tuple<DependencyObject, DependencyProperty, string>> texts = new List<Tuple<DependencyObject, DependencyProperty, string>>();
+
+        /// <summary>Запоминает надписи разметки, у которых есть перевод.</summary>
+        void Collect(DependencyObject o)
+        {
+            var e = o as FrameworkElement;
+            if (e != null)
+            {
+                Note(e, FrameworkElement.ToolTipProperty);
+                Note(e, System.Windows.Automation.AutomationProperties.NameProperty);
+                if (e is TextBlock) Note(e, TextBlock.TextProperty);
+                else if (e is HeaderedContentControl) Note(e, HeaderedContentControl.HeaderProperty);
+                else if (e is ContentControl) Note(e, ContentControl.ContentProperty);
+            }
+            foreach (object c in LogicalTreeHelper.GetChildren(o))
+                if (c is DependencyObject) Collect((DependencyObject)c);
+        }
+
+        void Note(DependencyObject o, DependencyProperty p)
+        {
+            var s = o.GetValue(p) as string;
+            if (s != null && L.Has(s)) texts.Add(Tuple.Create(o, p, s));
+        }
+
+        void Translate()
+        {
+            foreach (var t in texts) t.Item1.SetValue(t.Item2, L.T(t.Item3));
+            F<Button>("LangButton").Content = L.Code == "kk" ? "Русский" : "Қазақша";
+        }
+
+        void SwitchLanguage()
+        {
+            L.Code = L.Code == "kk" ? "ru" : "kk";
+            Translate();
+            bool wasLoading = loading;
+            loading = applying = true;
+            Fill("SourceBox", SourceNames, F<ComboBox>("SourceBox").SelectedIndex);
+            Fill("ModeBox", ModeNames, F<ComboBox>("ModeBox").SelectedIndex);
+            Fill("PageModeBox", PageModeNames, F<ComboBox>("PageModeBox").SelectedIndex);
+            Fill("PaperBox", PaperNames, F<ComboBox>("PaperBox").SelectedIndex);
+            loading = wasLoading;
+            applying = false;
+            FillProfiles(F<ComboBox>("ProfileBox").SelectedIndex);
+            ApplyTheme();
+            SaveOptionsChanged();
+            UpdateState();
+            AdjustLabels(new Adjust { Brightness = (int)F<Slider>("BrightnessSlider").Value, Contrast = (int)F<Slider>("ContrastSlider").Value });
+            Status(L.T("Язык интерфейса: русский"));
         }
 
         // ---------- оформление ----------
@@ -302,7 +369,7 @@ namespace ScanTool
                 b.Freeze();
                 Window.Resources[BrushKeys[i]] = b;
             }
-            F<Button>("ThemeButton").Content = light ? "Тёмная" : "Светлая";
+            F<Button>("ThemeButton").Content = light ? L.T("Тёмная") : L.T("Светлая");
         }
 
         [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
@@ -341,15 +408,15 @@ namespace ScanTool
             bool back = !data && Math.Sin(seconds * 1.6) < 0;
             F<Border>("BeamGlow").Opacity = back ? 0 : 1;
             if (!double.IsNaN(height)) Canvas.SetTop(beam, at * height - beam.Height);
-            F<TextBlock>("StatusText").Text = task + (data ? "  " + (int)(at * 100) + "%" : "") + "  ·  " + (int)seconds + " с";
+            F<TextBlock>("StatusText").Text = task + (data ? "  " + (int)(at * 100) + "%" : "") + "  ·  " + (int)seconds + L.T(" с");
         }
 
         /// <summary>«Сканировать» начинает новый документ; несохранённое без спроса не убираем.</summary>
         bool MayReplace()
         {
             int unsaved = pages.Count(p => !p.Saved);
-            return busy || unsaved == 0 || MessageBox.Show(Window, "Начать новый документ? Несохранённые страницы (" + unsaved
-                + ") будут удалены.\n\nЧтобы добавить страницу к ним, нажмите «Нет», затем «Сканировать +».", "Scan Tool",
+            return busy || unsaved == 0 || MessageBox.Show(Window, L.T("Начать новый документ? Несохранённые страницы (") + unsaved
+                + L.T(") будут удалены.\n\nЧтобы добавить страницу к ним, нажмите «Нет», затем «Сканировать +»."), "Scan Tool",
                 MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
         }
 
@@ -390,7 +457,7 @@ namespace ScanTool
         public void ShowUpdate(UpdateInfo u)
         {
             update = u;
-            UpdateNote("Доступна версия " + u.Version, "Обновить");
+            UpdateNote(L.T("Доступна версия ") + u.Version, L.T("Обновить"));
         }
 
         void UpdateNote(string text, string button)
@@ -406,18 +473,18 @@ namespace ScanTool
             if (update == null || busy) return;
             if (pages.Any(p => !p.Saved))
             {
-                UpdateNote("Сначала сохраните страницы: обновление перезапустит программу.", "Обновить до " + update.Version);
+                UpdateNote(L.T("Сначала сохраните страницы: обновление перезапустит программу."), L.T("Обновить до ") + update.Version);
                 return;
             }
             UpdateInfo u = update;
             updating = true;
-            UpdateNote("Загрузка обновления… 0%", null);
+            UpdateNote(L.T("Загрузка обновления… 0%"), null);
             glow.Start(light);
-            Run("Обновляю программу…", delegate
+            Run(L.T("Обновляю программу…"), delegate
             {
                 Updater.Apply(u, delegate(int p)
                 {
-                    Window.Dispatcher.BeginInvoke(new Action(delegate { if (updating) UpdateNote("Загрузка обновления… " + p + "%", null); }));
+                    Window.Dispatcher.BeginInvoke(new Action(delegate { if (updating) UpdateNote(L.T("Загрузка обновления… ") + p + "%", null); }));
                 });
             }, delegate(Exception e)
             {
@@ -425,12 +492,12 @@ namespace ScanTool
                 glow.Stop();
                 if (e != null)
                 {
-                    UpdateNote("Не удалось обновить: " + e.Message, "Повторить");
-                    Status("Обновление не установлено");
+                    UpdateNote(L.T("Не удалось обновить: ") + e.Message, L.T("Повторить"));
+                    Status(L.T("Обновление не установлено"));
                     return;
                 }
-                UpdateNote("Перезапуск…", null);
-                Status("Обновлено до версии " + u.Version);
+                UpdateNote(L.T("Перезапуск…"), null);
+                Status(L.T("Обновлено до версии ") + u.Version);
                 Window.Dispatcher.BeginInvoke(new Action(delegate
                 {
                     Window.Close(); // сохраняет настройки до запуска новой версии
@@ -480,9 +547,9 @@ namespace ScanTool
         static string Explain(Exception e)
         {
             if (e is ScanException) return e.Message;
-            if (e is OutOfMemoryException || e is OverflowException) return "Не хватило памяти. Уменьшите разрешение или число страниц.";
-            if (e is UnauthorizedAccessException) return "Нет доступа к папке или файлу. Выберите другую папку.";
-            return "Не получилось: " + e.Message;
+            if (e is OutOfMemoryException || e is OverflowException) return L.T("Не хватило памяти. Уменьшите разрешение или число страниц.");
+            if (e is UnauthorizedAccessException) return L.T("Нет доступа к папке или файлу. Выберите другую папку.");
+            return L.T("Не получилось: ") + e.Message;
         }
 
         public void Refresh()
@@ -490,7 +557,7 @@ namespace ScanTool
             var found = new List<ScannerInfo>();
             var problems = new List<string>();
             List<string> noDriver = null;
-            Run("Ищу сканеры…", delegate
+            Run(L.T("Ищу сканеры…"), delegate
             {
                 foreach (var b in backends)
                     try { found.AddRange(b.List()); }
@@ -504,23 +571,23 @@ namespace ScanTool
                 Scanner.SelectedItem = found.FirstOrDefault(s => s.Id == last || s.Spare != null && s.Spare.Id == last) ?? found.FirstOrDefault();
                 warn = problems.Count > 0 || found.Count == 0;
                 string driver = noDriver == null || noDriver.Count == 0 ? "" :
-                    "Подключено, но без драйвера: " + string.Join(", ", noDriver.Distinct().ToArray())
-                    + ". Установите драйвер сканера с сайта производителя и нажмите «Обновить».";
-                F<TextBlock>("NoticeTitle").Text = found.Count == 0 ? "Сканер не найден" : "Не хватает драйвера";
-                F<TextBlock>("NoticeText").Text = driver.Length > 0 ? driver : "Включите сканер, подключите кабель или сеть и нажмите «Обновить».";
+                    L.T("Подключено, но без драйвера: ") + string.Join(", ", noDriver.Distinct().ToArray())
+                    + L.T(". Установите драйвер сканера с сайта производителя и нажмите «Обновить».");
+                F<TextBlock>("NoticeTitle").Text = found.Count == 0 ? L.T("Сканер не найден") : L.T("Не хватает драйвера");
+                F<TextBlock>("NoticeText").Text = driver.Length > 0 ? driver : L.T("Включите сканер, подключите кабель или сеть и нажмите «Обновить».");
                 F<UIElement>("NoticeBox").Visibility = found.Count == 0 || driver.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
                 Status(problems.Count > 0 ? string.Join(" ", problems.ToArray())
-                    : found.Count > 0 ? "Найдено сканеров: " + found.Count : "Сканеры не найдены");
+                    : found.Count > 0 ? L.T("Найдено сканеров: ") + found.Count : L.T("Сканеры не найдены"));
             });
         }
 
         void AddNetworkScanner()
         {
             string url = EsclBackend.NormalizeAddress(F<TextBox>("IpBox").Text);
-            if (url == null) { Status("Введите адрес, например 192.168.1.20"); return; }
-            Run("Проверяю " + url, delegate { EsclBackend.Model(url); }, delegate(Exception e)
+            if (url == null) { Status(L.T("Введите адрес, например 192.168.1.20")); return; }
+            Run(L.T("Проверяю ") + url, delegate { EsclBackend.Model(url); }, delegate(Exception e)
             {
-                if (e != null) { Status("По этому адресу нет сканера с поддержкой eSCL (AirScan)."); return; }
+                if (e != null) { Status(L.T("По этому адресу нет сканера с поддержкой eSCL (AirScan).")); return; }
                 if (!escl.Manual.Contains(url)) escl.Manual.Add(url);
                 config.Set("scanner", url);
                 F<StackPanel>("IpPanel").Visibility = Visibility.Collapsed;
@@ -557,7 +624,7 @@ namespace ScanTool
             liveImage = null;
             selection = Rect.Empty;
             zoom = 1;
-            task = isPreview ? "Делаю предпросмотр…" : "Сканирую…";
+            task = isPreview ? L.T("Делаю предпросмотр…") : L.T("Сканирую…");
             F<Image>("Picture").Source = null;
             foreach (string n in new[] { "Sheet", "Beam" }) F<UIElement>(n).Visibility = Visibility.Visible;
             F<UIElement>("CancelButton").IsEnabled = true;
@@ -594,7 +661,7 @@ namespace ScanTool
                         pages.Add(p);
                         PagesList.SelectedItem = p;
                         PagesList.ScrollIntoView(p);
-                        task = "Отсканировано страниц: " + added.Count + ". Жду следующую…";
+                        task = L.T("Отсканировано страниц: ") + added.Count + L.T(". Жду следующую…");
                     }));
                 });
             }, delegate(Exception e)
@@ -612,10 +679,10 @@ namespace ScanTool
                 }
                 PageChanged();
                 if (e != null) { Status(Explain(e)); return; }
-                if (shown != null) Status("Предпросмотр готов");
-                else if (added.Count == 0) Status(skipped > 0 ? "Все страницы пустые, ничего не добавлено" : "Сканирование остановлено");
+                if (shown != null) Status(L.T("Предпросмотр готов"));
+                else if (added.Count == 0) Status(skipped > 0 ? L.T("Все страницы пустые, ничего не добавлено") : L.T("Сканирование остановлено"));
                 else if (Checked("AutoSaveBox")) { var list = added; Window.Dispatcher.BeginInvoke(new Action(delegate { Save(list); })); }
-                else Status("Готово. Отсканировано страниц: " + added.Count + (skipped > 0 ? ", пустых пропущено: " + skipped : ""));
+                else Status(L.T("Готово. Отсканировано страниц: ") + added.Count + (skipped > 0 ? L.T(", пустых пропущено: ") + skipped : ""));
             });
             Fit();
             ShowLive();
@@ -628,14 +695,14 @@ namespace ScanTool
             ScanPage p = Page;
             if (p == null) return;
             p.Saved = false;
-            Run("Обрабатываю…", delegate
+            Run(L.T("Обрабатываю…"), delegate
             {
                 Raw r = Raw.From(Files.Load(p.Current));
                 r.Dpi = p.Dpi;
                 Raw n = change(r);
                 if (!ReferenceEquals(n, r)) p.Store(n.ToBitmap(), temp);
                 p.Thumb = p.Display(140);
-            }, delegate(Exception e) { Status(e == null ? "Готово" : Explain(e)); PageChanged(); });
+            }, delegate(Exception e) { Status(e == null ? L.T("Готово") : Explain(e)); PageChanged(); });
         }
 
         void ResetPage()
@@ -644,7 +711,7 @@ namespace ScanTool
             if (p == null) return;
             p.Adjust = new Adjust();
             p.Saved = false;
-            Run("Возвращаю исходное изображение…", delegate
+            Run(L.T("Возвращаю исходное изображение…"), delegate
             {
                 if (p.Current != p.Original)
                 {
@@ -656,7 +723,7 @@ namespace ScanTool
                     File.Delete(old);
                 }
                 p.Thumb = p.Display(140);
-            }, delegate(Exception e) { Status(e == null ? "Исходное изображение возвращено" : Explain(e)); PageChanged(); });
+            }, delegate(Exception e) { Status(e == null ? L.T("Исходное изображение возвращено") : Explain(e)); PageChanged(); });
         }
 
         void MovePage(int delta)
@@ -676,19 +743,19 @@ namespace ScanTool
             DeleteFiles(p);
             PagesList.SelectedIndex = Math.Min(i, pages.Count - 1);
             PageChanged();
-            Status("Страница удалена из списка");
+            Status(L.T("Страница удалена из списка"));
         }
 
         void Import()
         {
-            var d = new Microsoft.Win32.OpenFileDialog { Multiselect = true, Filter = "Изображения|*.jpg;*.jpeg;*.png;*.tif;*.tiff;*.bmp;*.gif" };
+            var d = new Microsoft.Win32.OpenFileDialog { Multiselect = true, Filter = L.T("Изображения|*.jpg;*.jpeg;*.png;*.tif;*.tiff;*.bmp;*.gif") };
             if (d.ShowDialog(Window) == true) ImportFiles(d.FileNames);
         }
 
         public void ImportFiles(string[] files)
         {
             var added = new List<ScanPage>();
-            Run("Открываю изображения…", delegate
+            Run(L.T("Открываю изображения…"), delegate
             {
                 foreach (string f in files)
                     using (var s = File.OpenRead(f))
@@ -702,7 +769,7 @@ namespace ScanTool
             {
                 foreach (var p in added) pages.Add(p);
                 if (added.Count > 0) { preview = null; PagesList.SelectedItem = added[0]; }
-                Status(e == null ? "Добавлено страниц: " + added.Count : Explain(e));
+                Status(e == null ? L.T("Добавлено страниц: ") + added.Count : Explain(e));
             });
         }
 
@@ -723,8 +790,8 @@ namespace ScanTool
 
         void AdjustLabels(Adjust a)
         {
-            F<TextBlock>("BrightnessLabel").Text = "Яркость: " + a.Brightness;
-            F<TextBlock>("ContrastLabel").Text = "Контраст: " + a.Contrast;
+            F<TextBlock>("BrightnessLabel").Text = L.T("Яркость: ") + a.Brightness;
+            F<TextBlock>("ContrastLabel").Text = L.T("Контраст: ") + a.Contrast;
         }
 
         void ApplyToAll()
@@ -733,8 +800,8 @@ namespace ScanTool
             Adjust a = Page.Adjust;
             var list = pages.ToList();
             foreach (var p in list) { p.Adjust = a.Clone(); p.Saved = false; }
-            Run("Применяю ко всем страницам…", delegate { foreach (var p in list) p.Thumb = p.Display(140); },
-                delegate(Exception e) { Status(e == null ? "Настройки применены ко всем страницам" : Explain(e)); });
+            Run(L.T("Применяю ко всем страницам…"), delegate { foreach (var p in list) p.Thumb = p.Display(140); },
+                delegate(Exception e) { Status(e == null ? L.T("Настройки применены ко всем страницам") : Explain(e)); });
         }
 
         void PageChanged()
@@ -845,7 +912,7 @@ namespace ScanTool
             F<UIElement>("EmptyPanel").Visibility = !scanning && !look && !page ? Visibility.Visible : Visibility.Collapsed;
             F<UIElement>("Tools").Visibility = page && !scanning ? Visibility.Visible : Visibility.Collapsed;
             F<TextBlock>("ViewHint").Text = scanning || !look ? "" : selection.IsEmpty
-                ? "Предпросмотр. Выделите мышью нужную область или сканируйте лист целиком." : "Будет отсканирована выделенная область.";
+                ? L.T("Предпросмотр. Выделите мышью нужную область или сканируйте лист целиком.") : L.T("Будет отсканирована выделенная область.");
             PagesList.Visibility = pages.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -865,8 +932,8 @@ namespace ScanTool
         // название | разрешение | размер | цвет | формат | качество | отдельно | текст | наклон | поля | пустые | фон
         static readonly string[] BuiltIn =
         {
-            "Документ|3|1|1|0|75|0|1|1|0|1|1", "Цветной документ|3|1|0|0|80|0|1|1|0|1|0",
-            "Чёрно-белый текст|3|1|2|0|85|0|1|1|0|1|0", "Фото|5|0|0|1|92|0|0|0|1|0|0"
+            "Документ|4|1|1|0|75|0|1|1|0|1|1", "Цветной документ|4|1|0|0|80|0|1|1|0|1|0",
+            "Чёрно-белый текст|4|1|2|0|85|0|1|1|0|1|0", "Фото|6|0|0|1|92|0|0|0|1|0|0"
         };
         static readonly string[] ProfileBoxes = { "DpiBox", "PaperBox", "ModeBox", "FormatBox" };
         static readonly string[] ProfileChecks = { "SeparateBox", "OcrBox", "DeskewBox", "CropBox", "BlankBox", "CleanBox" };
@@ -875,8 +942,8 @@ namespace ScanTool
 
         void FillProfiles(int select)
         {
-            var names = new List<string> { "Свои настройки" };
-            foreach (string p in BuiltIn.Concat(profiles)) names.Add(p.Split('|')[0]);
+            var names = new List<string> { L.T("Свои настройки") };
+            foreach (string p in BuiltIn.Concat(profiles)) names.Add(L.T(p.Split('|')[0]));
             applying = true;
             F<ComboBox>("ProfileBox").ItemsSource = names;
             F<ComboBox>("ProfileBox").SelectedIndex = select;
@@ -902,7 +969,7 @@ namespace ScanTool
             for (int k = 0; k < 6; k++) F<CheckBox>(ProfileChecks[k]).IsChecked = v[6 + k] == "1";
             applying = false;
             SaveOptionsChanged();
-            Status("Профиль «" + v[0] + "» применён");
+            Status(L.T("Профиль «") + L.T(v[0]) + L.T("» применён"));
         }
 
         /// <summary>Настройку поменяли вручную: это уже не выбранный профиль.</summary>
@@ -918,7 +985,7 @@ namespace ScanTool
         void SaveProfile()
         {
             string name = F<TextBox>("ProfileNameBox").Text.Replace("|", " ").Replace(";", " ").Trim();
-            if (name.Length == 0) { Status("Введите название профиля"); return; }
+            if (name.Length == 0) { Status(L.T("Введите название профиля")); return; }
             var v = new List<string> { name };
             foreach (string b in ProfileBoxes) v.Add(F<ComboBox>(b).SelectedIndex.ToString());
             v.Add(((int)F<Slider>("QualitySlider").Value).ToString());
@@ -928,7 +995,7 @@ namespace ScanTool
             F<TextBox>("ProfileNameBox").Text = "";
             F<UIElement>("ProfilePanel").Visibility = Visibility.Collapsed;
             FillProfiles(BuiltIn.Length + profiles.Count);
-            Status("Профиль «" + name + "» сохранён");
+            Status(L.T("Профиль «") + name + L.T("» сохранён"));
         }
 
         void DeleteProfile()
@@ -937,7 +1004,7 @@ namespace ScanTool
             if (i < 0 || i >= profiles.Count) return;
             profiles.RemoveAt(i);
             FillProfiles(0);
-            Status("Профиль удалён");
+            Status(L.T("Профиль удалён"));
         }
 
         void CopyText()
@@ -945,24 +1012,24 @@ namespace ScanTool
             ScanPage p = Page;
             if (p == null) return;
             List<OcrLine> lines = null;
-            Run("Распознаю текст…", delegate { lines = Ocr.Read(p.Render().ToBitmap()); }, delegate(Exception e)
+            Run(L.T("Распознаю текст…"), delegate { lines = Ocr.Read(p.Render().ToBitmap()); }, delegate(Exception e)
             {
                 if (e != null) { Status(Explain(e)); return; }
                 string text = string.Join("\r\n", lines.Select(l => l.Text).ToArray());
-                if (text.Trim().Length == 0) { Status("Текст на странице не найден"); return; }
+                if (text.Trim().Length == 0) { Status(L.T("Текст на странице не найден")); return; }
                 try
                 {
                     Clipboard.SetText(text);
-                    Status("Текст скопирован в буфер обмена, строк: " + lines.Count);
+                    Status(L.T("Текст скопирован в буфер обмена, строк: ") + lines.Count);
                 }
-                catch (System.Runtime.InteropServices.ExternalException) { Status("Буфер обмена занят. Нажмите «Текст» ещё раз."); }
+                catch (System.Runtime.InteropServices.ExternalException) { Status(L.T("Буфер обмена занят. Нажмите «Текст» ещё раз.")); }
             });
         }
 
         /// <summary>Открывает письмо с сохранёнными файлами; адресата и отправку выбирает человек.</summary>
         void Send(List<string> files)
         {
-            Status("Файл сохранён. Открываю письмо в почтовой программе…");
+            Status(L.T("Файл сохранён. Открываю письмо в почтовой программе…"));
             var t = new Thread(delegate()
             {
                 bool ok;
@@ -970,8 +1037,8 @@ namespace ScanTool
                 catch (Exception) { ok = false; }
                 Window.Dispatcher.BeginInvoke(new Action(delegate
                 {
-                    if (ok) { Status("Письмо с вложением передано почтовой программе: " + files[0]); return; }
-                    Status("Почтовая программа не открыла письмо. Файл сохранён, показываю его в папке.");
+                    if (ok) { Status(L.T("Письмо с вложением передано почтовой программе: ") + files[0]); return; }
+                    Status(L.T("Почтовая программа не открыла письмо. Файл сохранён, показываю его в папке."));
                     try { Process.Start("explorer.exe", "/select,\"" + files[0] + "\""); }
                     catch (Exception) { }
                 }));
@@ -987,13 +1054,13 @@ namespace ScanTool
         {
             string f = Format;
             int q = (int)F<Slider>("QualitySlider").Value;
-            F<Button>("SaveButton").Content = "Сохранить " + f;
-            F<TextBlock>("QualityLabel").Text = "Качество: " + q;
+            F<Button>("SaveButton").Content = string.Format(L.T("Сохранить {0}"), f);
+            F<TextBlock>("QualityLabel").Text = L.T("Качество: ") + q;
             F<UIElement>("QualityPanel").Visibility = f == "PDF" || f == "JPG" ? Visibility.Visible : Visibility.Collapsed;
             F<UIElement>("SeparateBox").Visibility = f == "PDF" || f == "TIFF" ? Visibility.Visible : Visibility.Collapsed;
             F<UIElement>("OcrBox").Visibility = f == "PDF" && Ocr.Available ? Visibility.Visible : Visibility.Collapsed;
-            F<TextBlock>("NameHint").Text = "Получится: " + Naming.Expand(F<TextBox>("NameBox").Text, DateTime.Now, "Сканер", 1)
-                + Extension(f) + "\nПодстановки: {дата} {время} {номер} {сканер}";
+            F<TextBlock>("NameHint").Text = L.T("Получится: ") + Naming.Expand(F<TextBox>("NameBox").Text, DateTime.Now, L.T("Сканер"), 1)
+                + Extension(f) + L.T("\nПодстановки: {дата} {время} {номер} {сканер}");
         }
 
         static string Extension(string format) { return format == "TIFF" ? ".tif" : "." + format.ToLowerInvariant(); }
@@ -1028,10 +1095,10 @@ namespace ScanTool
             var info = Scanner.SelectedItem as ScannerInfo;
             List<string> saved = null;
             bool ocr = format == "PDF" && Checked("OcrBox") && Ocr.Available;
-            Run(ocr ? "Распознаю текст и сохраняю…" : "Сохраняю…", delegate { saved = SavePages(list, folder, template, format, separate, quality, info == null ? "" : info.Name, ocr); },
+            Run(ocr ? L.T("Распознаю текст и сохраняю…") : L.T("Сохраняю…"), delegate { saved = SavePages(list, folder, template, format, separate, quality, info == null ? "" : info.Name, ocr); },
                 delegate(Exception e)
                 {
-                    Status(e != null ? Explain(e) : saved.Count == 1 ? "Сохранено: " + saved[0] : "Сохранено файлов: " + saved.Count + " в " + folder);
+                    Status(e != null ? Explain(e) : saved.Count == 1 ? L.T("Сохранено: ") + saved[0] : L.T("Сохранено файлов: ") + saved.Count + L.T(" в ") + folder);
                     if (e == null) foreach (var p in list) p.Saved = true;
                     if (e == null && then != null) then(saved);
                 });
@@ -1039,7 +1106,7 @@ namespace ScanTool
 
         void ChooseFolder()
         {
-            using (var d = new System.Windows.Forms.FolderBrowserDialog { Description = "Куда сохранять сканы", SelectedPath = F<TextBox>("FolderBox").Text })
+            using (var d = new System.Windows.Forms.FolderBrowserDialog { Description = L.T("Куда сохранять сканы"), SelectedPath = F<TextBox>("FolderBox").Text })
                 if (d.ShowDialog() == System.Windows.Forms.DialogResult.OK) F<TextBox>("FolderBox").Text = d.SelectedPath;
         }
 
@@ -1059,17 +1126,17 @@ namespace ScanTool
             if (updating)
             {
                 e.Cancel = true;
-                Status("Подождите: программа обновляется.");
+                Status(L.T("Подождите: программа обновляется."));
                 return;
             }
             if (active != null)
             {
                 e.Cancel = true;
-                Status("Дождитесь окончания сканирования или нажмите «Остановить».");
+                Status(L.T("Дождитесь окончания сканирования или нажмите «Остановить»."));
                 return;
             }
             int unsaved = pages.Count(p => !p.Saved);
-            if (unsaved > 0 && MessageBox.Show(Window, "Не сохранено страниц: " + unsaved + ". Закрыть программу без сохранения?", "Scan Tool",
+            if (unsaved > 0 && MessageBox.Show(Window, L.T("Не сохранено страниц: ") + unsaved + L.T(". Закрыть программу без сохранения?"), "Scan Tool",
                 MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) { e.Cancel = true; return; }
             foreach (var p in new Dictionary<string, string> { { "source", "SourceBox" }, { "mode", "ModeBox" }, { "dpi", "DpiBox" }, { "paper", "PaperBox" }, { "format", "FormatBox" } })
                 config.Set(p.Key, F<ComboBox>(p.Value).SelectedIndex);
@@ -1079,6 +1146,8 @@ namespace ScanTool
             foreach (var p in Flags) config.Set(p.Key, Checked(p.Value) ? "1" : "0");
             config.Set("profiles", string.Join(";", profiles.ToArray()));
             config.Set("theme", light ? "light" : "dark");
+            config.Set("lang", L.Code);
+            config.Set("dpilist", "2");
             config.Set("name", F<TextBox>("NameBox").Text);
             config.Set("folder", F<TextBox>("FolderBox").Text);
             config.Set("network", string.Join("|", escl.Manual.ToArray()));
@@ -1110,7 +1179,7 @@ namespace ScanTool
                 var main = new MainWindow(config, temp, args.Contains("--demo"));
                 app.DispatcherUnhandledException += delegate(object o, DispatcherUnhandledExceptionEventArgs e)
                 {
-                    MessageBox.Show("Неожиданная ошибка: " + e.Exception.Message, "Scan Tool", MessageBoxButton.OK, MessageBoxImage.Error);
+                    MessageBox.Show(L.T("Неожиданная ошибка: ") + e.Exception.Message, "Scan Tool", MessageBoxButton.OK, MessageBoxImage.Error);
                     e.Handled = true;
                 };
                 main.Window.Loaded += delegate { main.Refresh(); if (!args.Contains("--demo")) main.CheckForUpdate(); };

@@ -402,8 +402,17 @@ namespace ScanTool
                     var profile = (System.Windows.Controls.ComboBox)m.Window.FindName("ProfileBox");
                     var dpi = (System.Windows.Controls.ComboBox)m.Window.FindName("DpiBox");
                     profile.SelectedIndex = 4;
-                    Check("окно: профиль «Фото» применён", dpi.SelectedIndex == 5 && ((System.Windows.Controls.ComboBox)m.Window.FindName("FormatBox")).SelectedIndex == 1
+                    Check("окно: профиль «Фото» применён", dpi.SelectedIndex == 6 && ((System.Windows.Controls.ComboBox)m.Window.FindName("FormatBox")).SelectedIndex == 1
                         && ((System.Windows.Controls.CheckBox)m.Window.FindName("CropBox")).IsChecked == true);
+                    var lang = (System.Windows.Controls.Button)m.Window.FindName("LangButton");
+                    var scan = (System.Windows.Controls.Button)m.Window.FindName("ScanButton");
+                    lang.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                    Check("окно: казахский язык включается", (string)scan.Content == "Сканерлеу" && text.Text == "Интерфейс тілі: қазақша"
+                        && (string)((System.Windows.Controls.ComboBox)m.Window.FindName("ModeBox")).SelectedItem != "Цветной"
+                        && profile.SelectedIndex == 4 && dpi.SelectedIndex == 6 && (string)dpi.Items[0] == "75 dpi");
+                    Shot(m.Window, Path.Combine(dir, "window-kk.png"));
+                    lang.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                    Check("окно: русский язык возвращается", (string)scan.Content == "Сканировать" && L.Code == "ru");
                     dpi.SelectedIndex = 2;
                     Check("окно: ручная правка снимает профиль", profile.SelectedIndex == 0);
                     profile.SelectedIndex = 1;

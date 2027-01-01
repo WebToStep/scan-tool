@@ -90,11 +90,11 @@ namespace ScanTool
                 var app = App();
                 IntPtr hwnd = window.Handle;
                 if (Dsm(app, IntPtr.Zero, Control, ParentDat, 0x301, ref hwnd) != Success)
-                    throw new ScanException("Не удалось запустить диспетчер TWAIN.");
+                    throw new ScanException(L.T("Не удалось запустить диспетчер TWAIN."));
                 try { work(app, hwnd); }
                 finally { Dsm(app, IntPtr.Zero, Control, ParentDat, 0x302, ref hwnd); }
             }
-            catch (DllNotFoundException e) { throw new ScanException("В Windows нет диспетчера TWAIN (twain_32.dll).", e); }
+            catch (DllNotFoundException e) { throw new ScanException(L.T("В Windows нет диспетчера TWAIN (twain_32.dll)."), e); }
             finally { window.DestroyHandle(); }
         }
 
@@ -129,9 +129,9 @@ namespace ScanTool
                     next = new Identity();
                     msg = GetNext;
                 }
-                if (src == null) throw new ScanException("TWAIN-драйвер не найден. Обновите список сканеров.");
+                if (src == null) throw new ScanException(L.T("TWAIN-драйвер не найден. Обновите список сканеров."));
                 if (Dsm(app, IntPtr.Zero, Control, IdentityDat, 0x401, src) != Success)
-                    throw new ScanException("Драйвер не смог открыть сканер. Проверьте питание, кабель и не занят ли он другой программой.");
+                    throw new ScanException(L.T("Драйвер не смог открыть сканер. Проверьте питание, кабель и не занят ли он другой программой."));
                 try
                 {
                     // Полосами, чтобы скан было видно сразу; если драйвер так не умеет — страницей целиком.
@@ -147,11 +147,11 @@ namespace ScanTool
             if (!SetCap(app, src, 0x0103, 4, strips ? 2u : 0u) && strips) return false;
             SetCap(app, src, 0x0001, 1, feeder ? 0xFFFFu : 1u); // число страниц; -1 = все
             bool feederSet = SetCap(app, src, 0x1002, 6, feeder ? 1u : 0u);
-            if (feeder && !feederSet) throw new ScanException("У этого сканера нет автоподатчика. Выберите «Стекло».");
+            if (feeder && !feederSet) throw new ScanException(L.T("У этого сканера нет автоподатчика. Выберите «Стекло»."));
             if (feeder) SetCap(app, src, 0x1007, 6, 1);
             bool duplex = s.Source == PaperSource.FeederDuplex;
             if (!SetCap(app, src, 0x1013, 6, duplex ? 1u : 0u) && duplex)
-                throw new ScanException("Этот сканер не поддерживает двустороннюю подачу.");
+                throw new ScanException(L.T("Этот сканер не поддерживает двустороннюю подачу."));
             SetCap(app, src, 0x100B, 6, 0); // без окна драйвера: ход сканирования показывает сама программа
             SetCap(app, src, 0x0102, 4, 0); // дюймы
             SetCap(app, src, 0x0101, 4, s.Mode == ColorMode.Color ? 2u : 1u);
@@ -327,12 +327,12 @@ namespace ScanTool
             Dsm(app, src, Control, StatusDat, Get, ref st);
             switch (st.Code)
             {
-                case 2: return new ScanException("Драйверу не хватило памяти. Уменьшите разрешение.");
-                case 20: return new ScanException("Замятие бумаги. Извлеките лист и повторите.") { Final = true };
-                case 21: return new ScanException("Сканер подал несколько листов сразу.") { Final = true };
-                case 23: return new ScanException("Сканер не отвечает. Проверьте питание и кабель.");
-                case 27: return new ScanException("Открыта крышка сканера.") { Final = true };
-                default: return new ScanException("TWAIN-драйвер вернул ошибку " + st.Code + ".");
+                case 2: return new ScanException(L.T("Драйверу не хватило памяти. Уменьшите разрешение."));
+                case 20: return new ScanException(L.T("Замятие бумаги. Извлеките лист и повторите.")) { Final = true };
+                case 21: return new ScanException(L.T("Сканер подал несколько листов сразу.")) { Final = true };
+                case 23: return new ScanException(L.T("Сканер не отвечает. Проверьте питание и кабель."));
+                case 27: return new ScanException(L.T("Открыта крышка сканера.")) { Final = true };
+                default: return new ScanException(L.T("TWAIN-драйвер вернул ошибку ") + st.Code + ".");
             }
         }
 
@@ -340,7 +340,7 @@ namespace ScanTool
         public static BitmapSource FromDib(IntPtr handle, int dpi)
         {
             IntPtr p = GlobalLock(handle);
-            if (p == IntPtr.Zero) throw new ScanException("Драйвер вернул пустое изображение.");
+            if (p == IntPtr.Zero) throw new ScanException(L.T("Драйвер вернул пустое изображение."));
             try { return FromDibPointer(p, dpi); }
             finally { GlobalUnlock(handle); }
         }

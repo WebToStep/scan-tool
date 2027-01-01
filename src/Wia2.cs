@@ -145,7 +145,7 @@ namespace ScanTool
             if (s.Cancelled) return true;
             if (r < 0) Marshal.ThrowExceptionForHR(r, new IntPtr(-1));
             if (target.Error < 0) Marshal.ThrowExceptionForHR(target.Error, new IntPtr(-1));
-            if (target.Stream == null || target.Stream.Data.Length == 0) throw new ScanException("Сканер не отдал изображение.");
+            if (target.Stream == null || target.Stream.Data.Length == 0) throw new ScanException(L.T("Сканер не отдал изображение."));
             target.Stream.Data.Position = 0;
             onPage(WiaBackend.WithDpi(Files.Load(target.Stream.Data), dpi));
             return true;

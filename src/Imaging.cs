@@ -387,7 +387,7 @@ namespace ScanTool
                     break;
                 case "PNG": e = new PngBitmapEncoder(); break;
                 case "BMP": e = new BmpBitmapEncoder(); break;
-                default: throw new ArgumentException("Неизвестный формат: " + format);
+                default: throw new ArgumentException(L.T("Неизвестный формат: ") + format);
             }
             WriteSafely(path, delegate(Stream s) { Encode(e, b, s); });
         }
