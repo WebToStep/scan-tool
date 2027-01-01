@@ -152,6 +152,7 @@ namespace ScanTool
             bool duplex = s.Source == PaperSource.FeederDuplex;
             if (!SetCap(app, src, 0x1013, 6, duplex ? 1u : 0u) && duplex)
                 throw new ScanException("Этот сканер не поддерживает двустороннюю подачу.");
+            SetCap(app, src, 0x100B, 6, 0); // без окна драйвера: ход сканирования показывает сама программа
             SetCap(app, src, 0x0102, 4, 0); // дюймы
             SetCap(app, src, 0x0101, 4, s.Mode == ColorMode.Color ? 2u : 1u);
             SetCap(app, src, 0x1118, 7, (uint)s.Dpi);
