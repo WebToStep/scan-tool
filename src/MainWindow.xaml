@@ -391,11 +391,12 @@
         <Grid DockPanel.Dock="Bottom" Margin="0,14,0,16">
           <Grid x:Name="ActionPanel">
             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition/></Grid.ColumnDefinitions>
-            <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
+            <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
             <Button x:Name="PreviewButton" Content="Предпросмотр" Style="{StaticResource Ghost}" Padding="6,10"/>
             <Button x:Name="ScanButton" Grid.Column="2" Content="Сканировать" Style="{StaticResource Primary}" Padding="6,10"/>
             <Button x:Name="ScanMoreButton" Grid.Row="2" Content="Сканировать +" Style="{StaticResource Ghost}" Padding="6,10" ToolTip="Добавить страницу к этому же документу" ToolTipService.ShowOnDisabled="True"/>
             <Button x:Name="SaveButton" Grid.Row="2" Grid.Column="2" Content="Сохранить PDF" Style="{StaticResource Ghost}" Padding="6,10"/>
+            <Button x:Name="SendButton" Grid.Row="4" Grid.ColumnSpan="3" Content="Сохранить и отправить по почте" Style="{StaticResource Ghost}" Padding="6,8" FontSize="12.5"/>
           </Grid>
           <Button x:Name="CancelButton" Content="Остановить" Style="{StaticResource Ghost}" Visibility="Collapsed" VerticalAlignment="Top" Padding="6,10"/>
         </Grid>
@@ -419,6 +420,21 @@
               <DockPanel>
                 <Button x:Name="IpOkButton" DockPanel.Dock="Right" Content="Добавить" Style="{StaticResource Ghost}" Padding="12,9" Margin="8,0,0,0"/>
                 <TextBox x:Name="IpBox" AutomationProperties.Name="Адрес сетевого сканера"/>
+              </DockPanel>
+            </StackPanel>
+            <Grid Margin="0,14,0,0">
+              <TextBlock Text="Профиль" Style="{StaticResource Label}" VerticalAlignment="Bottom"/>
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,7">
+                <Button x:Name="ProfileDeleteButton" Content="Удалить" Style="{StaticResource Small}" Padding="8,3" Margin="0,0,5,0" Visibility="Collapsed"/>
+                <Button x:Name="ProfileSaveButton" Content="Сохранить" Style="{StaticResource Small}" Padding="8,3" ToolTip="Сохранить нынешние настройки как свой профиль"/>
+              </StackPanel>
+            </Grid>
+            <ComboBox x:Name="ProfileBox" AutomationProperties.Name="Профиль"/>
+            <StackPanel x:Name="ProfilePanel" Visibility="Collapsed" Margin="0,12,0,0">
+              <TextBlock Text="Название профиля" Style="{StaticResource Label}"/>
+              <DockPanel>
+                <Button x:Name="ProfileOkButton" DockPanel.Dock="Right" Content="Добавить" Style="{StaticResource Ghost}" Padding="12,9" Margin="8,0,0,0"/>
+                <TextBox x:Name="ProfileNameBox" MaxLength="40" AutomationProperties.Name="Название профиля"/>
               </DockPanel>
             </StackPanel>
             <StackPanel x:Name="SourcePanel" Visibility="Collapsed" Margin="0,14,0,0">
@@ -460,8 +476,17 @@
                   <TextBlock x:Name="QualityLabel" Style="{StaticResource Label}"/>
                   <Slider x:Name="QualitySlider" Minimum="30" Maximum="100" AutomationProperties.Name="Качество"/>
                 </StackPanel>
+                <CheckBox x:Name="OcrBox" Content="Распознавать текст в PDF" ToolTip="В PDF заработают поиск и копирование текста. Сохранение идёт дольше."/>
                 <CheckBox x:Name="SeparateBox" Content="Каждая страница отдельно"/>
                 <CheckBox x:Name="AutoSaveBox" Content="Сохранять сразу после скана"/>
+              </StackPanel>
+            </Expander>
+            <Expander x:Name="AutoSection" Header="После сканирования" Margin="0,4,0,0">
+              <StackPanel Margin="0,10,0,4">
+                <CheckBox x:Name="DeskewBox" Content="Выравнивать наклон"/>
+                <CheckBox x:Name="CropBox" Content="Убирать поля"/>
+                <CheckBox x:Name="CleanBox" Content="Очищать фон" ToolTip="Бумага становится белой. Фотографии не меняются."/>
+                <CheckBox x:Name="BlankBox" Content="Пропускать пустые страницы" ToolTip="Работает при сканировании через автоподатчик"/>
               </StackPanel>
             </Expander>
             <Expander x:Name="AdjustSection" Header="Цвет и яркость страницы" Margin="0,4,0,0">
@@ -473,6 +498,7 @@
                 <Slider x:Name="ContrastSlider" Minimum="-100" Maximum="100" AutomationProperties.Name="Контраст"/>
                 <CheckBox x:Name="LevelsBox" Content="Автоуровни" Margin="0,4,0,10"/>
                 <CheckBox x:Name="InvertBox" Content="Негатив"/>
+                <CheckBox x:Name="CleanPageBox" Content="Очистить фон"/>
                 <Button x:Name="ApplyAllButton" Content="Применить ко всем" Style="{StaticResource Small}" HorizontalAlignment="Left"/>
               </StackPanel>
             </Expander>
@@ -510,6 +536,7 @@
               <Button x:Name="AutoCropButton" Content="Убрать поля" Style="{StaticResource Tool}"/>
               <Button x:Name="CropButton" Content="Обрезать" Style="{StaticResource Tool}" ToolTip="Сначала выделите область мышью" ToolTipService.ShowOnDisabled="True"/>
               <Button x:Name="ResetButton" Content="Исходное" Style="{StaticResource Tool}" ToolTip="Вернуть страницу в исходный вид"/>
+              <Button x:Name="TextButton" Content="Текст" Style="{StaticResource Tool}" ToolTip="Распознать текст страницы и скопировать его"/>
               <Button x:Name="UpButton" Content="↑" Style="{StaticResource Tool}" ToolTip="Передвинуть страницу выше" AutomationProperties.Name="Передвинуть страницу выше"/>
               <Button x:Name="DownButton" Content="↓" Style="{StaticResource Tool}" ToolTip="Передвинуть страницу ниже" AutomationProperties.Name="Передвинуть страницу ниже"/>
               <Button x:Name="DeleteButton" Content="Удалить" Style="{StaticResource Tool}"/>

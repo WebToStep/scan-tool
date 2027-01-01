@@ -40,6 +40,7 @@ namespace ScanTool
             Try("escl", Escl);
             Try("update", delegate { Update(dir); });
             Try("drivers", Drivers);
+            Try("features", delegate { Features(dir); });
             Try("window", delegate { Windows(dir); });
             Console.WriteLine("      Без драйвера: " + string.Join(", ", DriverCheck.DevicesWithoutDriver().ToArray()));
             Console.WriteLine(failed == 0 ? "ВСЕ ПРОВЕРКИ ПРОЙДЕНЫ" : "ОШИБОК: " + failed);
@@ -308,6 +309,41 @@ namespace ScanTool
             Check("драйвер: два одинаковых сканера остаются", ScannerInfo.Merge(new List<ScannerInfo> { make("HP 100", "WIA", wia), make("HP 100", "WIA", wia), make("HP 100", "TWAIN", twain) }).Count == 3);
         }
 
+        static void Features(string dir)
+        {
+            var blank = new Raw(600, 800, 100);
+            for (int i = 0; i < blank.D.Length; i++) blank.D[i] = (byte)(228 + i % 5);
+            Check("пустая страница распознана", blank.IsBlank());
+            Check("страница с текстом не пустая", !Raw.From(DemoBackend.Draw(100, 1)).IsBlank());
+            var line = new Raw(600, 800, 100);
+            for (int i = 0; i < line.D.Length; i++) line.D[i] = 230;
+            for (int y = 100; y < 108; y++)
+                for (int x = 60; x < 400; x += 3) line.D[(y * 600 + x) * 3] = line.D[(y * 600 + x) * 3 + 1] = line.D[(y * 600 + x) * 3 + 2] = 20;
+            Check("одна строка текста не пустая", !line.IsBlank());
+
+            var paper = new Raw(200, 200, 100);
+            for (int i = 0; i < paper.D.Length; i += 3) { paper.D[i] = 190; paper.D[i + 1] = 215; paper.D[i + 2] = 225; }
+            for (int y = 50; y < 100; y++)
+                for (int x = 50; x < 100; x++) paper.D[(y * 200 + x) * 3] = paper.D[(y * 200 + x) * 3 + 1] = paper.D[(y * 200 + x) * 3 + 2] = 30;
+            new Adjust { Clean = true }.Apply(paper);
+            Check("очистка фона: бумага белая, текст тёмный", paper.D[0] == 255 && paper.D[1] == 255 && paper.D[2] == 255 && paper.D[(75 * 200 + 75) * 3] < 60);
+            var photo = new Raw(256, 100, 100);
+            for (int i = 0; i < photo.D.Length; i++) photo.D[i] = (byte)(i / 3 % 256);
+            byte[] was = (byte[])photo.D.Clone();
+            new Adjust { Clean = true }.Apply(photo);
+            Check("очистка фона: фотография не меняется", photo.D.SequenceEqual(was));
+
+            if (!Ocr.Available) { Console.WriteLine("      OCR в этой Windows недоступен, его проверки пропущены"); return; }
+            var lines = Ocr.Read(DemoBackend.Draw(200, 1));
+            string all = string.Join(" ", lines.Select(l => l.Text).ToArray());
+            Console.WriteLine("      OCR (" + Ocr.Language + "): " + (all.Length > 60 ? all.Substring(0, 60) : all));
+            Check("OCR: текст прочитан", all.Contains("Пример документа"));
+            string pdf = Path.Combine(dir, "ocr.pdf");
+            Files.SavePdf(pdf, 2, i => Raw.From(DemoBackend.Draw(150, i + 1)), i => ColorMode.Color, 80, r => Ocr.Read(r.ToBitmap()));
+            string body = Encoding.GetEncoding(28591).GetString(File.ReadAllBytes(pdf));
+            Check("PDF: есть текстовый слой", body.Contains("/ToUnicode") && body.Contains("beginbfchar") && body.Contains("<0421>"));
+        }
+
         static void Shot(Window w, string path)
         {
             int n = 0;
@@ -363,7 +399,15 @@ namespace ScanTool
                     m.StartScan(true, false);
                     Wait(() => text.Text.StartsWith("Предпросмотр готов"));
                     Check("окно: предпросмотр не трогает страницы", list.Items.Count == 1 && text.Text == "Предпросмотр готов");
-                    ((System.Windows.Controls.Expander)m.Window.FindName("FileSection")).IsExpanded = true;
+                    var profile = (System.Windows.Controls.ComboBox)m.Window.FindName("ProfileBox");
+                    var dpi = (System.Windows.Controls.ComboBox)m.Window.FindName("DpiBox");
+                    profile.SelectedIndex = 4;
+                    Check("окно: профиль «Фото» применён", dpi.SelectedIndex == 5 && ((System.Windows.Controls.ComboBox)m.Window.FindName("FormatBox")).SelectedIndex == 1
+                        && ((System.Windows.Controls.CheckBox)m.Window.FindName("CropBox")).IsChecked == true);
+                    dpi.SelectedIndex = 2;
+                    Check("окно: ручная правка снимает профиль", profile.SelectedIndex == 0);
+                    profile.SelectedIndex = 1;
+                    ((System.Windows.Controls.Expander)m.Window.FindName("AutoSection")).IsExpanded = true;
                     Shot(m.Window, Path.Combine(dir, "window-preview.png"));
                 }
                 else

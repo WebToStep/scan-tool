@@ -109,6 +109,21 @@ namespace ScanTool
             return Crop(px, py, qx - px, qy - py);
         }
 
+        /// <summary>Пустая страница: почти всё, кроме краёв, одного тона.</summary>
+        public bool IsBlank()
+        {
+            int step = Math.Max(1, Math.Max(W, H) / 700), mx = W / 25, my = H / 25, n = 0;
+            var h = new int[256];
+            for (int y = my; y < H - my; y += step)
+                for (int x = mx; x < W - mx; x += step) { h[Lum(x, y)]++; n++; }
+            if (n == 0) return false;
+            int median = 0;
+            for (int a = h[0]; a < n / 2 && median < 255; ) a += h[++median];
+            int other = 0;
+            for (int v = 0; v < 256; v++) if (Math.Abs(v - median) > 45) other += h[v];
+            return other < n * 0.0005;
+        }
+
         /// <summary>Угол наклона строк текста в градусах, в пределах ±7.</summary>
         public double FindSkew()
         {
@@ -179,11 +194,44 @@ namespace ScanTool
         public ColorMode Mode = ColorMode.Color;
         public int Brightness, Contrast; // -100..100
         public bool AutoLevels, Invert;
+        /// <summary>Очистка фона: бумага становится белой.</summary>
+        public bool Clean;
 
         public Adjust Clone() { return (Adjust)MemberwiseClone(); }
 
+        /// <summary>Самый частый светлый тон каждого канала считается бумагой и переводится в белый.</summary>
+        static void Whiten(Raw r)
+        {
+            byte[] d = r.D;
+            int step = Math.Max(1, d.Length / 3 / 500000) * 3;
+            var white = new double[3];
+            for (int c = 0; c < 3; c++)
+            {
+                var h = new int[256];
+                int n = 0, peak = 255;
+                for (int i = c; i < d.Length; i += step) { h[d[i]]++; n++; }
+                long best = -1;
+                for (int v = 100; v < 256; v++)
+                {
+                    long sum = 0;
+                    for (int k = Math.Max(0, v - 3); k <= Math.Min(255, v + 3); k++) sum += h[k];
+                    if (sum >= best) { best = sum; peak = v; }
+                }
+                if (best < n / 5) return; // фон не преобладает: это фотография, её не трогаем
+                white[c] = peak * 0.93;
+            }
+            var lut = new byte[3][];
+            for (int c = 0; c < 3; c++)
+            {
+                lut[c] = new byte[256];
+                for (int v = 0; v < 256; v++) lut[c][v] = (byte)Math.Min(255, v * 255 / white[c] + 0.5);
+            }
+            for (int i = 0; i + 2 < d.Length; i += 3) { d[i] = lut[0][d[i]]; d[i + 1] = lut[1][d[i + 1]]; d[i + 2] = lut[2][d[i + 2]]; }
+        }
+
         public void Apply(Raw r)
         {
+            if (Clean) Whiten(r);
             int lo = 0, hi = 255;
             if (AutoLevels)
             {
@@ -354,16 +402,26 @@ namespace ScanTool
             WriteSafely(path, delegate(Stream s) { e.Save(s); });
         }
 
-        public static void SavePdf(string path, int count, Func<int, Raw> page, Func<int, ColorMode> mode, int quality)
+        /// <summary>text — распознанные строки страницы: они ложатся невидимым слоем, и в PDF работают поиск и копирование.</summary>
+        public static void SavePdf(string path, int count, Func<int, Raw> page, Func<int, ColorMode> mode, int quality, Func<Raw, List<OcrLine>> text = null)
         {
             WriteSafely(path, delegate(Stream s)
             {
                 var offsets = new List<long>();
+                var chars = new Dictionary<char, int>();
+                int fonts = 3 + count * 3; // номер словаря шрифтов текстового слоя
                 Text(s, "%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n");
                 Action<string> obj = delegate(string body)
                 {
                     offsets.Add(s.Position);
                     Text(s, offsets.Count + " 0 obj\n" + body + "\nendobj\n");
+                };
+                Action<string, byte[]> stream = delegate(string dict, byte[] data)
+                {
+                    offsets.Add(s.Position);
+                    Text(s, offsets.Count + " 0 obj\n<< " + dict + " /Length " + data.Length + " >>\nstream\n");
+                    s.Write(data, 0, data.Length);
+                    Text(s, "\nendstream\nendobj\n");
                 };
                 obj("<< /Type /Catalog /Pages 2 0 R >>");
                 var kids = new StringBuilder();
@@ -373,31 +431,54 @@ namespace ScanTool
                 {
                     Raw r = page(i);
                     ColorMode m = mode(i);
-                    string w = Num(r.W * 72.0 / r.Dpi), h = Num(r.H * 72.0 / r.Dpi);
+                    double ph = r.H * 72.0 / r.Dpi;
+                    string w = Num(r.W * 72.0 / r.Dpi), h = Num(ph);
                     int id = 3 + i * 3;
                     obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + w + " " + h + "] /Contents " + (id + 1)
-                        + " 0 R /Resources << /XObject << /Im " + (id + 2) + " 0 R >> >> >>");
+                        + " 0 R /Resources << /XObject << /Im " + (id + 2) + " 0 R >>" + (text != null ? " /Font " + fonts + " 0 R" : "") + " >> >>");
                     string draw = "q " + w + " 0 0 " + h + " 0 0 cm /Im Do Q";
-                    obj("<< /Length " + draw.Length + " >>\nstream\n" + draw + "\nendstream");
-                    byte[] data;
-                    string kind;
+                    if (text != null) draw += "\n" + Layer(text(r), r, chars, ph);
+                    stream("/Filter /FlateDecode", Zlib(Encoding.ASCII.GetBytes(draw)));
                     if (m == ColorMode.BlackWhite)
                     {
                         int stride;
-                        data = Zlib(Bits(r, out stride));
-                        kind = "/ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /FlateDecode";
+                        stream("/Type /XObject /Subtype /Image /Width " + r.W + " /Height " + r.H
+                            + " /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /FlateDecode", Zlib(Bits(r, out stride)));
                     }
                     else
+                        stream("/Type /XObject /Subtype /Image /Width " + r.W + " /Height " + r.H + " /ColorSpace "
+                            + (m == ColorMode.Gray ? "/DeviceGray" : "/DeviceRGB") + " /BitsPerComponent 8 /Filter /DCTDecode", Jpeg(Compact(r, m), quality));
+                }
+                if (text != null)
+                {
+                    // Шрифт без начертаний: текст невидим, нужны только коды и их соответствие Юникоду.
+                    int n = (chars.Count + 254) / 255;
+                    var list = new StringBuilder("<<");
+                    for (int j = 0; j < n; j++) list.Append(" /F").Append(j + 1).Append(' ').Append(fonts + 2 + j * 2).Append(" 0 R");
+                    obj(list + " >>");
+                    obj("<< /Type /FontDescriptor /FontName /ScanToolText /Flags 32 /FontBBox [0 -200 500 800] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >>");
+                    var widths = new StringBuilder();
+                    for (int k = 0; k < 256; k++) widths.Append("500 ");
+                    for (int j = 0; j < n; j++)
                     {
-                        data = Jpeg(Compact(r, m), quality);
-                        kind = "/ColorSpace " + (m == ColorMode.Gray ? "/DeviceGray" : "/DeviceRGB")
-                             + " /BitsPerComponent 8 /Filter /DCTDecode";
+                        obj("<< /Type /Font /Subtype /Type1 /BaseFont /ScanToolText /FirstChar 0 /LastChar 255 /Widths [ " + widths
+                            + "] /FontDescriptor " + (fonts + 1) + " 0 R /ToUnicode " + (fonts + 3 + j * 2) + " 0 R >>");
+                        var pairs = new List<string>();
+                        foreach (var p in chars)
+                            if (p.Value / 255 == j) pairs.Add("<" + (p.Value % 255 + 1).ToString("X2") + "> <" + ((int)p.Key).ToString("X4") + ">\n");
+                        var map = new StringBuilder("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
+                            + "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n"
+                            + "1 begincodespacerange\n<00> <FF>\nendcodespacerange\n");
+                        for (int k = 0; k < pairs.Count; k += 100)
+                        {
+                            int size = Math.Min(100, pairs.Count - k);
+                            map.Append(size).Append(" beginbfchar\n");
+                            for (int q = 0; q < size; q++) map.Append(pairs[k + q]);
+                            map.Append("endbfchar\n");
+                        }
+                        map.Append("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend");
+                        stream("", Encoding.ASCII.GetBytes(map.ToString()));
                     }
-                    offsets.Add(s.Position);
-                    Text(s, offsets.Count + " 0 obj\n<< /Type /XObject /Subtype /Image /Width " + r.W + " /Height " + r.H
-                        + " " + kind + " /Length " + data.Length + " >>\nstream\n");
-                    s.Write(data, 0, data.Length);
-                    Text(s, "\nendstream\nendobj\n");
                 }
                 long xref = s.Position;
                 Text(s, "xref\n0 " + (offsets.Count + 1) + "\n0000000000 65535 f \n");
@@ -406,6 +487,40 @@ namespace ScanTool
             });
         }
 
+        /// <summary>Невидимый текст поверх картинки: каждое слово растянуто на своё место на листе.</summary>
+        static string Layer(List<OcrLine> lines, Raw r, Dictionary<char, int> chars, double pageH)
+        {
+            var b = new StringBuilder("BT 3 Tr\n");
+            double k = 72.0 / r.Dpi;
+            foreach (OcrLine line in lines)
+            {
+                double top = double.MaxValue, bottom = 0;
+                foreach (OcrWord w in line.Words) { top = Math.Min(top, w.Y); bottom = Math.Max(bottom, w.Y + w.H); }
+                double size = Math.Max(1, (bottom - top) * k), y = pageH - bottom * k + size * 0.2;
+                foreach (OcrWord w in line.Words)
+                {
+                    if (w.Text.Length == 0 || w.W <= 0) continue;
+                    double stretch = Math.Max(1, Math.Min(1000, w.W * k / (w.Text.Length * 0.5 * size) * 100));
+                    b.Append("1 0 0 1 ").Append(Num(w.X * k)).Append(' ').Append(Num(y)).Append(" Tm ").Append(Num(stretch)).Append(" Tz ");
+                    int font = -1;
+                    foreach (char c in w.Text + " ")
+                    {
+                        if (char.IsSurrogate(c)) continue;
+                        int index;
+                        if (!chars.TryGetValue(c, out index)) chars[c] = index = chars.Count;
+                        if (index / 255 != font)
+                        {
+                            if (font >= 0) b.Append("> Tj ");
+                            font = index / 255;
+                            b.Append("/F").Append(font + 1).Append(' ').Append(Num(size)).Append(" Tf <");
+                        }
+                        b.Append((index % 255 + 1).ToString("X2"));
+                    }
+                    if (font >= 0) b.Append("> Tj\n");
+                }
+            }
+            return b.Append("ET").ToString();
+        }
         static string Num(double v) { return v.ToString("0.##", CultureInfo.InvariantCulture); }
 
         static void Text(Stream s, string t)
