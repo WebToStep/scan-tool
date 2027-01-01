@@ -479,6 +479,8 @@
                   <TextBlock x:Name="QualityLabel" Style="{StaticResource Label}"/>
                   <Slider x:Name="QualitySlider" Minimum="30" Maximum="100" AutomationProperties.Name="Качество"/>
                 </StackPanel>
+                <TextBlock Text="Распознавание текста" Style="{StaticResource Label}" Margin="0,12,0,7"/>
+                <ComboBox x:Name="OcrEngineBox" Margin="0,0,0,10" AutomationProperties.Name="Распознавание текста"/>
                 <CheckBox x:Name="OcrBox" Content="Распознавать текст в PDF" ToolTip="В PDF заработают поиск и копирование текста. Сохранение идёт дольше."/>
                 <CheckBox x:Name="SeparateBox" Content="Каждая страница отдельно"/>
                 <CheckBox x:Name="AutoSaveBox" Content="Сохранять сразу после скана"/>

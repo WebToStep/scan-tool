@@ -41,6 +41,7 @@ namespace ScanTool
             Try("update", delegate { Update(dir); });
             Try("drivers", Drivers);
             Try("features", delegate { Features(dir); });
+            Try("tesseract", Tesseract);
             Try("window", delegate { Windows(dir); });
             Console.WriteLine("      Без драйвера: " + string.Join(", ", DriverCheck.DevicesWithoutDriver().ToArray()));
             Console.WriteLine(failed == 0 ? "ВСЕ ПРОВЕРКИ ПРОЙДЕНЫ" : "ОШИБОК: " + failed);
@@ -342,6 +343,43 @@ namespace ScanTool
             Files.SavePdf(pdf, 2, i => Raw.From(DemoBackend.Draw(150, i + 1)), i => ColorMode.Color, 80, r => Ocr.Read(r.ToBitmap()));
             string body = Encoding.GetEncoding(28591).GetString(File.ReadAllBytes(pdf));
             Check("PDF: есть текстовый слой", body.Contains("/ToUnicode") && body.Contains("beginbfchar") && body.Contains("<0421>"));
+        }
+
+        /// <summary>Идёт, только если задана папка SCANTOOL_TESS: недостающие файлы Tesseract скачиваются в неё из сети.</summary>
+        static void Tesseract()
+        {
+            string folder = Environment.GetEnvironmentVariable("SCANTOOL_TESS");
+            if (string.IsNullOrEmpty(folder)) { Console.WriteLine("      SCANTOOL_TESS не задана, проверка Tesseract пропущена"); return; }
+            Tess.Folder = folder;
+            if (!Tess.Installed)
+            {
+                int last = -1;
+                Tess.Install(p => last = p);
+                Check("Tesseract: загрузка и проверка файлов (" + last + "%)", Tess.Installed && last == 100 && Directory.GetFiles(folder).Length == 5);
+            }
+            var v = new DrawingVisual();
+            string[] rows = { "Қазақстан Республикасы Денсаулық сақтау министрлігі", "Ақтөбе қаласы, емхана №4, дәрігердің қорытындысы", "Справка выдана 01.01.2027, total 12 500 KZT" };
+            using (var d = v.RenderOpen())
+            {
+                d.DrawRectangle(Brushes.White, null, new Rect(0, 0, 1600, 500));
+                for (int i = 0; i < rows.Length; i++)
+                    d.DrawText(new FormattedText(rows[i], System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Times New Roman"), 44, Brushes.Black), new Point(70, 70 + i * 120));
+            }
+            var b = new RenderTargetBitmap(1600, 500, 96, 96, PixelFormats.Pbgra32);
+            b.Render(v);
+            Ocr.Kind = "tesseract";
+            try
+            {
+                DateTime t = DateTime.UtcNow;
+                var lines = Ocr.Read(WiaBackend.WithDpi(b, 300));
+                foreach (var l in lines) Console.WriteLine("      " + l.Text);
+                Console.WriteLine("      время: " + (int)(DateTime.UtcNow - t).TotalMilliseconds + " мс");
+                string all = string.Join(" ", lines.Select(l => l.Text).ToArray());
+                Check("Tesseract: казахские буквы прочитаны", all.Contains("Қазақстан") && all.Contains("Денсаулық") && all.Contains("Ақтөбе") && all.Contains("дәрігердің"));
+                Check("Tesseract: русский и английский в той же странице", all.Contains("Справка") && all.Contains("total"));
+                Check("Tesseract: слова с местом на листе", lines.Count == 3 && lines[0].Words[0].W > 20 && lines[1].Words[0].Y > lines[0].Words[0].Y);
+            }
+            finally { Ocr.Kind = "windows"; Tess.Reset(); }
         }
 
         static void Shot(Window w, string path)

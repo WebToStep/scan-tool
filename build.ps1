@@ -49,7 +49,7 @@ foreach ($p in $pngs) { $bw.Write([byte[]]$p) }
 # --- compile ---
 $refs = @('WPF\PresentationFramework.dll', 'WPF\PresentationCore.dll', 'WPF\WindowsBase.dll', 'System.Xaml.dll', 'System.dll',
   'System.Core.dll', 'System.Xml.dll', 'System.Xml.Linq.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll',
-  'System.Management.dll', 'System.Web.Extensions.dll', 'Microsoft.CSharp.dll', 'System.Runtime.dll', 'System.Runtime.WindowsRuntime.dll') | ForEach-Object { '/r:' + (Join-Path $fw $_) }
+  'System.Management.dll', 'System.Web.Extensions.dll', 'Microsoft.CSharp.dll', 'System.Runtime.dll', 'System.Runtime.WindowsRuntime.dll', 'System.IO.Compression.dll') | ForEach-Object { '/r:' + (Join-Path $fw $_) }
 # Built-in Windows 10/11 OCR (WinRT). Windows 7 lacks these types; the program never touches them there.
 $refs += 'Foundation', 'Media', 'Graphics', 'Storage', 'Globalization' | ForEach-Object { '/r:' + (Join-Path $env:windir "System32\WinMetadata\Windows.$_.winmd") }
 $src = Get-ChildItem (Join-Path $root 'src\*.cs') | ForEach-Object { $_.FullName }

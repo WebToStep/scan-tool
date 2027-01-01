@@ -18,7 +18,7 @@ using System.Windows.Threading;
 
 [assembly: AssemblyTitle("Scan Tool")]
 [assembly: AssemblyProduct("Scan Tool")]
-[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.5")]
 
 namespace ScanTool
@@ -139,6 +139,7 @@ namespace ScanTool
         static readonly int[] Dpis = { 75, 100, 150, 200, 300, 400, 600 };
         static readonly string[] SourceNames = { "Стекло", "Автоподатчик", "Автоподатчик, две стороны" };
         static readonly string[] ModeNames = { "Цветной", "Серый", "Чёрно-белый" };
+        static readonly string[] EngineNames = { "Windows: быстро, языки системы", "Tesseract: казахский, русский, английский" };
         static readonly string[] PageModeNames = { "Цветная", "Оттенки серого", "Чёрно-белая" };
 
         public readonly Window Window;
@@ -196,6 +197,8 @@ namespace ScanTool
             bool oldDpi = config.Get("dpilist", "") == "" && config.Get("dpi", "") != "";
             Fill("SourceBox", SourceNames, config.GetInt("source", 0));
             Fill("ModeBox", ModeNames, config.GetInt("mode", 0));
+            Ocr.Kind = config.Get("ocrengine", "windows") == "tesseract" && Tess.Installed ? "tesseract" : "windows";
+            Fill("OcrEngineBox", EngineNames, Ocr.Kind == "tesseract" ? 1 : 0);
             Fill("PageModeBox", PageModeNames, 0);
             Fill("DpiBox", Dpis.Select(d => d + " dpi").ToArray(), config.GetInt("dpi", 4) + (oldDpi ? 1 : 0));
             Fill("PaperBox", PaperNames, config.GetInt("paper", 1));
@@ -252,7 +255,7 @@ namespace ScanTool
             On("LangButton", SwitchLanguage);
             On("TextButton", CopyText);
             On("SendButton", delegate { Save(pages.ToList(), Send); });
-            F<UIElement>("TextButton").Visibility = Ocr.Available ? Visibility.Visible : Visibility.Collapsed;
+            F<ComboBox>("OcrEngineBox").SelectionChanged += delegate { if (!loading && !applying) EngineChanged(); };
             On("ProfileSaveButton", delegate
             {
                 var p = F<StackPanel>("ProfilePanel");
@@ -345,6 +348,7 @@ namespace ScanTool
             Fill("ModeBox", ModeNames, F<ComboBox>("ModeBox").SelectedIndex);
             Fill("PageModeBox", PageModeNames, F<ComboBox>("PageModeBox").SelectedIndex);
             Fill("PaperBox", PaperNames, F<ComboBox>("PaperBox").SelectedIndex);
+            Fill("OcrEngineBox", EngineNames, F<ComboBox>("OcrEngineBox").SelectedIndex);
             loading = wasLoading;
             applying = false;
             FillProfiles(F<ComboBox>("ProfileBox").SelectedIndex);
@@ -1007,6 +1011,44 @@ namespace ScanTool
             Status(L.T("Профиль удалён"));
         }
 
+        void SetEngine(string engine)
+        {
+            Ocr.Kind = engine;
+            applying = true;
+            F<ComboBox>("OcrEngineBox").SelectedIndex = engine == "tesseract" ? 1 : 0;
+            applying = false;
+            SaveOptionsChanged();
+        }
+
+        /// <summary>Tesseract при первом выборе скачивается; без согласия или при сбое остаётся распознавание Windows.</summary>
+        void EngineChanged()
+        {
+            if (F<ComboBox>("OcrEngineBox").SelectedIndex != 1)
+            {
+                SetEngine("windows");
+                Status(Ocr.WindowsAvailable ? L.T("Распознавание: Windows") : L.T("В этой Windows нет встроенного распознавания. Выберите Tesseract."));
+                return;
+            }
+            const string done = "Tesseract установлен: распознаются казахский, русский и английский";
+            if (Tess.Installed) { SetEngine("tesseract"); Status(L.T(done)); return; }
+            if (busy || MessageBox.Show(Window, L.T("Tesseract распознаёт казахский, русский и английский текст, но работает медленнее.\n\nНужно один раз скачать около 21 МБ с nuget.org и github.com. Скачать?"),
+                "Scan Tool", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) { SetEngine("windows"); return; }
+            Run(L.T("Загружаю Tesseract… ") + "0%", delegate
+            {
+                int shown = -1;
+                Tess.Install(delegate(int p)
+                {
+                    if (p == shown) return;
+                    shown = p;
+                    Window.Dispatcher.BeginInvoke(new Action(delegate { if (busy) F<TextBlock>("StatusText").Text = L.T("Загружаю Tesseract… ") + p + "%"; }));
+                });
+            }, delegate(Exception e)
+            {
+                SetEngine(e == null ? "tesseract" : "windows");
+                Status(e == null ? L.T(done) : L.T("Не удалось загрузить Tesseract: ") + e.Message);
+            });
+        }
+
         void CopyText()
         {
             ScanPage p = Page;
@@ -1059,6 +1101,7 @@ namespace ScanTool
             F<UIElement>("QualityPanel").Visibility = f == "PDF" || f == "JPG" ? Visibility.Visible : Visibility.Collapsed;
             F<UIElement>("SeparateBox").Visibility = f == "PDF" || f == "TIFF" ? Visibility.Visible : Visibility.Collapsed;
             F<UIElement>("OcrBox").Visibility = f == "PDF" && Ocr.Available ? Visibility.Visible : Visibility.Collapsed;
+            F<UIElement>("TextButton").Visibility = Ocr.Available ? Visibility.Visible : Visibility.Collapsed;
             F<TextBlock>("NameHint").Text = L.T("Получится: ") + Naming.Expand(F<TextBox>("NameBox").Text, DateTime.Now, L.T("Сканер"), 1)
                 + Extension(f) + L.T("\nПодстановки: {дата} {время} {номер} {сканер}");
         }
@@ -1147,6 +1190,8 @@ namespace ScanTool
             config.Set("profiles", string.Join(";", profiles.ToArray()));
             config.Set("theme", light ? "light" : "dark");
             config.Set("lang", L.Code);
+            config.Set("ocrengine", Ocr.Kind);
+            Tess.Reset();
             config.Set("dpilist", "2");
             config.Set("name", F<TextBox>("NameBox").Text);
             config.Set("folder", F<TextBox>("FolderBox").Text);

@@ -35,7 +35,7 @@ namespace ScanTool
         const string AssetName = "ScanTool.exe";
         const long MaxSize = 64L << 20;
 
-        static HttpWebRequest Request(string url)
+        internal static HttpWebRequest Request(string url)
         {
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; // TLS 1.2
             var r = (HttpWebRequest)WebRequest.Create(url);

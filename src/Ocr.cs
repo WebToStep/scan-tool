@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
@@ -34,7 +34,12 @@ namespace ScanTool
         static int state; // 0 — не проверяли, 1 — есть, 2 — нет
         public static string Language = "";
 
-        public static bool Available
+        /// <summary>"windows" — встроенное распознавание, "tesseract" — скачиваемый движок с казахским языком.</summary>
+        public static string Kind = "windows";
+
+        public static bool Available { get { return Kind == "tesseract" ? Tess.Installed : WindowsAvailable; } }
+
+        public static bool WindowsAvailable
         {
             get
             {
@@ -73,7 +78,8 @@ namespace ScanTool
         /// <summary>Строки текста на изображении. Вызывать не из потока окна: работа занимает секунды.</summary>
         public static List<OcrLine> Read(BitmapSource image)
         {
-            if (!Available) throw new ScanException(L.T("Распознавание текста доступно в Windows 10 и 11 с установленным языком распознавания."));
+            if (Kind == "tesseract") return Tess.Read(image);
+            if (!WindowsAvailable) throw new ScanException(L.T("Распознавание текста доступно в Windows 10 и 11 с установленным языком распознавания."));
             try { return ReadCore(image); }
             catch (COMException e) { throw new ScanException(L.T("Не удалось распознать текст: ") + e.Message, e); }
         }
